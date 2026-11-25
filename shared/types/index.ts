@@ -110,6 +110,10 @@ export interface Trip {
   endDate: string;
   initialBudget?: number;
   travelerCount?: number;
+  planning?: {
+    departureLocation: string;
+    travelerCountUndecided?: boolean;
+  };
   coverImageUrl?: string;
   isPublic?: boolean;
   tags?: string[];

@@ -55,6 +55,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
+import { parseTripDate } from "@/lib/helpers";
 import {
   activityColor,
   formatDisplayTime,
@@ -330,7 +331,7 @@ function DayCard({
 
   const formattedDate = (() => {
     try {
-      return format(new Date(day.date), "MMM d, EEE");
+      return format(parseTripDate(day.date, true), "MMM d, EEE");
     } catch {
       return day.date;
     }

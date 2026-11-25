@@ -34,7 +34,8 @@
     "vitest": "^4.0.18"
   },
   "dependencies": {
-    "@clerk/express": "^1.7.76",
+    "@clerk/express": "2.1.70",
+    "@modelcontextprotocol/sdk": "1.32.0",
     "cloudinary": "^2.9.0",
     "cors": "^2.8.6",
     "date-fns": "^4.1.0",

@@ -13,6 +13,8 @@ export const envSchema = z.object({
     .string()
     .min(1, "CLERK_PUBLISHABLE_KEY is required"),
   CLERK_WEBHOOK_SECRET: z.string().min(1, "CLERK_WEBHOOK_SECRET is required"),
+  MCP_ENABLED: z.enum(["true", "false"]).default("false"),
+  MCP_RESOURCE_URL: z.url().optional(),
 
   CLOUDINARY_CLOUD_NAME: z
     .string()

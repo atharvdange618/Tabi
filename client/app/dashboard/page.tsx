@@ -45,6 +45,7 @@ import {
   getDaysUntil,
   getInitials,
   MEMBER_COLORS,
+  parseTripDate,
 } from "@/lib/helpers";
 import { HomeFooter } from "@/components/home/HomeFooter";
 import CreateTripForm from "@/components/trips/CreateTripForm";
@@ -82,17 +83,19 @@ interface NormalizedTrip {
 }
 
 function normalizeTrip(trip: DashboardTrip, index: number): NormalizedTrip {
+  const startDate = trip.planning ? parseTripDate(trip.startDate, true).toISOString() : trip.startDate;
+  const endDate = trip.planning ? parseTripDate(trip.endDate, true).toISOString() : trip.endDate;
   return {
     id: trip._id,
     name: trip.title,
     destination: trip.destination ?? "",
-    startDate: formatTripDate(trip.startDate),
-    endDate: formatTripDate(trip.endDate),
+    startDate: formatTripDate(startDate),
+    endDate: formatTripDate(endDate),
     daysCount: getDaysCount(trip.startDate, trip.endDate),
     memberCount: trip.memberCount,
     activityCount: trip.activityCount,
-    status: getTripStatus(trip.startDate, trip.endDate),
-    daysUntil: getDaysUntil(trip.startDate),
+    status: getTripStatus(startDate, endDate),
+    daysUntil: getDaysUntil(startDate),
     accentColor: ACCENT_COLORS[index % ACCENT_COLORS.length],
     members: trip.members.map((m, i) => ({
       initials: getInitials(m.name),

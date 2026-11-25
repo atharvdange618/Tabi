@@ -1,4 +1,4 @@
-import mongoose, { type HydratedDocument } from "mongoose";
+import mongoose, { type ClientSession } from "mongoose";
 import streamifier from "streamifier";
 import {
   Trip,
@@ -16,6 +16,7 @@ import {
   Settlement,
   Poll,
   Notification,
+  User,
 } from "../models/index.ts";
 import {
   ForbiddenError,
@@ -27,6 +28,7 @@ import { LIMITS } from "../../../shared/constants.ts";
 import {
   TripMemberRole,
   TripMemberStatus,
+  type Trip as SharedTrip,
 } from "../../../shared/types/index.ts";
 import type {
   CreateTripPayload,
@@ -36,101 +38,99 @@ import { dateKey, getDatesInRange } from "../lib/helpers.ts";
 import cloudinary from "../lib/cloudinary.ts";
 import logger from "../lib/logger.ts";
 
-type TripDoc = HydratedDocument<
-  typeof Trip extends mongoose.Model<infer T> ? T : never
->;
-
 /**
  * Create a new trip, seed it with an owner TripMember, and auto-generate
  * one Day document per calendar day in [startDate, endDate].
  */
-export async function createTrip(userId: string, payload: CreateTripPayload) {
+export async function createTrip(
+  userId: string,
+  payload: CreateTripPayload,
+  options?: { session: ClientSession; planning: NonNullable<SharedTrip["planning"]> },
+) {
   const startDate = new Date(payload.startDate);
   const endDate = new Date(payload.endDate);
-
-  // Count by owner role, not createdBy, so the quota follows ownership transfers.
-  const ownedTrips = await TripMember.countDocuments({
-    userId: new mongoose.Types.ObjectId(userId),
-    role: TripMemberRole.OWNER,
-  });
-  if (ownedTrips >= LIMITS.TRIPS_PER_USER) {
-    throw new LimitExceededError(
-      `You can own at most ${LIMITS.TRIPS_PER_USER} trips (${ownedTrips}/${LIMITS.TRIPS_PER_USER})`,
-    );
-  }
 
   if (endDate < startDate) {
     throw new ValidationError("endDate must be on or after startDate");
   }
 
-  const session = await mongoose.startSession();
-  try {
-    let trip: TripDoc | undefined;
-    await session.withTransaction(async () => {
-      const [created] = await Trip.create(
-        [
-          {
-            title: payload.title,
-            description: payload.description ?? "",
-            destination: payload.destination ?? "",
-            startDate,
-            endDate,
-            travelerCount: payload.travelerCount ?? 1,
-            isPublic: payload.isPublic ?? false,
-            tags: payload.tags ?? [],
-            createdBy: new mongoose.Types.ObjectId(userId),
-          },
-        ],
-        { session },
+  async function persist(session: ClientSession) {
+    const ownerId = new mongoose.Types.ObjectId(userId);
+    // Concurrent creations for one owner must retry before counting their trips.
+    const owner = await User.updateOne(
+      { _id: ownerId },
+      { $inc: { tripCreationVersion: 1 } },
+      { session, timestamps: false },
+    );
+    if (owner.matchedCount === 0) {
+      throw new NotFoundError("Trip owner not found");
+    }
+    const ownedTrips = await TripMember.countDocuments({
+      userId: ownerId,
+      role: TripMemberRole.OWNER,
+    }).session(session);
+    if (ownedTrips >= LIMITS.TRIPS_PER_USER) {
+      throw new LimitExceededError(
+        `You can own at most ${LIMITS.TRIPS_PER_USER} trips (${ownedTrips}/${LIMITS.TRIPS_PER_USER})`,
       );
+    }
+    const [created] = await Trip.create(
+      [
+        {
+          title: payload.title,
+          description: payload.description ?? "",
+          destination: payload.destination ?? "",
+          startDate,
+          endDate,
+          travelerCount: payload.travelerCount ?? 1,
+          planning: options?.planning,
+          isPublic: payload.isPublic ?? false,
+          tags: payload.tags ?? [],
+          createdBy: ownerId,
+        },
+      ],
+      { session },
+    );
 
-      if (!created) {
-        throw new Error("Failed to create trip document");
-      }
-      trip = created;
+    if (!created) {
+      throw new Error("Failed to create trip document");
+    }
+    await TripMember.create(
+      [
+        {
+          tripId: created._id,
+          userId: ownerId,
+          role: TripMemberRole.OWNER,
+          status: TripMemberStatus.ACTIVE,
+          invitedBy: ownerId,
+          joinedAt: new Date(),
+        },
+      ],
+      { session },
+    );
 
-      await TripMember.create(
+    const dates = getDatesInRange(startDate, endDate);
+    if (dates.length > 0) {
+      await Day.insertMany(
+        dates.map((date) => ({ tripId: created._id, date })),
+        { ordered: false, session },
+      );
+    }
+
+    if (payload.initialBudget !== undefined) {
+      await BudgetSettings.create(
         [
           {
             tripId: created._id,
-            userId: new mongoose.Types.ObjectId(userId),
-            role: TripMemberRole.OWNER,
-            status: TripMemberStatus.ACTIVE,
-            invitedBy: new mongoose.Types.ObjectId(userId),
-            joinedAt: new Date(),
+            totalBudget: payload.initialBudget,
           },
         ],
         { session },
       );
-
-      const dates = getDatesInRange(startDate, endDate);
-      if (dates.length > 0) {
-        await Day.insertMany(
-          dates.map((date) => ({ tripId: created._id, date })),
-          { ordered: false, session },
-        );
-      }
-
-      if (payload.initialBudget !== undefined) {
-        await BudgetSettings.create(
-          [
-            {
-              tripId: created._id,
-              totalBudget: payload.initialBudget,
-            },
-          ],
-          { session },
-        );
-      }
-    });
-
-    if (!trip) {
-      throw new Error("Transaction did not produce a trip");
     }
-    return trip;
-  } finally {
-    void session.endSession();
+    return created;
   }
+  return options ? persist(options.session) : mongoose.connection.transaction(persist);
 }
 
 /**
@@ -334,6 +334,9 @@ export async function updateTrip(tripId: string, payload: UpdateTripPayload) {
   }
   if (payload.travelerCount !== undefined) {
     updates.travelerCount = payload.travelerCount;
+    if (trip.planning?.travelerCountUndecided) {
+      updates["planning.travelerCountUndecided"] = false;
+    }
   }
   if (payload.isPublic !== undefined) {
     updates.isPublic = payload.isPublic;

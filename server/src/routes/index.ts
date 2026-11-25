@@ -12,6 +12,8 @@ import reservationRoutes from "./reservations.ts";
 import budgetRoutes from "./budget.ts";
 import notificationRoutes from "./notifications.ts";
 import pollRoutes from "./polls.ts";
+import tripChangeProposalRoutes from "./tripChangeProposals.ts";
+import { env } from "../lib/env.ts";
 
 const router = Router();
 
@@ -20,6 +22,9 @@ router.use("/webhooks", webhookRoutes);
 
 // Trip CRUD
 router.use("/trips", tripRoutes);
+if (env.NODE_ENV !== "production" && env.MCP_ENABLED === "true") {
+  router.use("/trip-changes", tripChangeProposalRoutes);
+}
 
 // Member management
 router.use("/trips", memberRoutes);

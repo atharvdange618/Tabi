@@ -1,5 +1,10 @@
 import mongoose, { Schema, type InferSchemaType } from "mongoose";
 
+const planningSchema = new Schema({
+  departureLocation: { type: String, required: true, maxlength: 200 },
+  travelerCountUndecided: { type: Boolean },
+}, { _id: false });
+
 const tripSchema = new Schema(
   {
     title: {
@@ -30,6 +35,7 @@ const tripSchema = new Schema(
       default: 1,
       min: 1,
     },
+    planning: { type: planningSchema },
     coverImageUrl: {
       type: String,
       default: "",

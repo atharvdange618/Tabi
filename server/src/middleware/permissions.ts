@@ -2,6 +2,15 @@ import type { Request, Response, NextFunction } from "express";
 import { TripMember } from "../models/index.ts";
 import { TripMemberStatus } from "../../../shared/types/index.ts";
 
+export function findActiveMembership(tripId: string, userId: string, allowedRoles: string[]) {
+  return TripMember.findOne({
+    tripId,
+    userId,
+    status: TripMemberStatus.ACTIVE,
+    role: { $in: allowedRoles },
+  });
+}
+
 export function requireRole(allowedRoles: string[]) {
   return async (
     req: Request,
@@ -12,17 +21,12 @@ export function requireRole(allowedRoles: string[]) {
       const { id: tripId } = req.params;
       const { dbUserId } = req;
 
-      if (!tripId || !dbUserId) {
+      if (typeof tripId !== "string" || !tripId || !dbUserId) {
         res.status(401).json({ error: "Unauthenticated or missing trip ID" });
         return;
       }
 
-      const member = await TripMember.findOne({
-        tripId,
-        userId: dbUserId,
-        status: TripMemberStatus.ACTIVE,
-        role: { $in: allowedRoles },
-      });
+      const member = await findActiveMembership(tripId, dbUserId, allowedRoles);
 
       if (!member) {
         res.status(403).json({ error: "Unauthorized access to trip" });
