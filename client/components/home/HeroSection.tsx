@@ -57,7 +57,7 @@ export function HeroSection() {
             ].map((t) => (
               <span
                 key={t}
-                className="flex items-center gap-1.5 text-[13px] font-semibold text-gray-500"
+                className="flex items-center gap-1.5 text-xs font-semibold text-gray-500"
               >
                 <CheckCircle2
                   size={14}

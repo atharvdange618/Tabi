@@ -61,12 +61,12 @@ function PollCard({
       <div className="flex items-start justify-between gap-2 mb-3">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            {!isOpen && <Lock size={13} className="text-[#9CA3AF] shrink-0" />}
+            {!isOpen && <Lock size={13} className="text-[#4B5563] shrink-0" />}
             <p className="font-display font-bold text-base leading-tight">
               {poll.question}
             </p>
           </div>
-          <p className="text-[11px] text-[#9CA3AF] mt-0.5">
+          <p className="text-xs text-[#4B5563] mt-0.5">
             {totalVotes} vote{totalVotes !== 1 ? "s" : ""} ·{" "}
             {poll.options.length} options
           </p>
@@ -74,7 +74,7 @@ function PollCard({
         {canEdit && (
           <button
             onClick={() => onDelete(poll._id)}
-            className="shrink-0 size-9 -my-1.5 -mr-1.5 flex items-center justify-center rounded-lg hover:bg-red-50 hover:text-red-600 transition-colors text-[#9CA3AF]"
+            className="shrink-0 size-9 -my-1.5 -mr-1.5 flex items-center justify-center rounded-lg hover:bg-red-50 hover:text-red-600 transition-colors text-[#4B5563]"
             title="Delete poll"
             aria-label="Delete poll"
           >
@@ -125,7 +125,7 @@ function PollCard({
               <div className="relative flex items-center justify-between px-3 py-2.5">
                 <span className="text-sm font-medium">{option.text}</span>
                 <div className="flex items-center gap-1.5 shrink-0 ml-2">
-                  <span className="text-[11px] font-bold text-[#6B7280]">
+                  <span className="text-xs font-bold text-[#6B7280]">
                     {pct}%
                   </span>
                   {isMyVote && <Check size={13} className="text-[#1A1A1A]" />}
@@ -145,7 +145,7 @@ function PollCard({
       {isOpen && canEdit && !closingMode && (
         <button
           onClick={() => setClosingMode(true)}
-          className="mt-3 text-xs font-bold text-[#9CA3AF] hover:text-[#1A1A1A] transition-colors"
+          className="mt-3 text-xs font-bold text-[#4B5563] hover:text-[#1A1A1A] transition-colors"
         >
           Declare winner &amp; end poll →
         </button>
@@ -378,7 +378,7 @@ export function PollsTab({
             <div className="space-y-1.5">
               <Label className="text-sm font-bold">
                 Options
-                <span className="ml-1 text-[#9CA3AF] font-normal">
+                <span className="ml-1 text-[#4B5563] font-normal">
                   ({options.length}/10)
                 </span>
               </Label>
@@ -394,7 +394,7 @@ export function PollsTab({
                     {options.length > 2 && (
                       <button
                         onClick={() => handleRemoveOption(i)}
-                        className="px-2 text-[#9CA3AF] hover:text-red-500 transition-colors"
+                        className="px-2 text-[#4B5563] hover:text-red-500 transition-colors"
                         type="button"
                       >
                         ✕

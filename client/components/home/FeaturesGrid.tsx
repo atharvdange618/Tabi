@@ -83,10 +83,10 @@ export function FeaturesGrid() {
             <h3 className="font-display font-bold text-xl mb-2.5 text-[#111]">
               {f.title}
             </h3>
-            <p className="text-gray-500 text-[15px] leading-relaxed mb-4 font-medium">
+            <p className="text-gray-500 text-sm leading-relaxed mb-4 font-medium">
               {f.desc}
             </p>
-            <span className={`badge text-[11px] ${f.tagColor}`}>{f.tag}</span>
+            <span className={`badge text-xs ${f.tagColor}`}>{f.tag}</span>
           </div>
         ))}
       </div>

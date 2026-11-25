@@ -166,7 +166,7 @@ export default function PrivacyPage() {
         </Link>
         <Link
           href="/"
-          className="bg-[#FAFAF8] px-4 py-2 rounded-lg text-[13px] font-bold text-[#111] border-2 border-[#1A1A1A] shadow-[3px_3px_0px_#1A1A1A] hover:-translate-y-0.5 hover:-translate-x-0.5 hover:shadow-[5px_5px_0px_#1A1A1A] transition-all flex items-center gap-2"
+          className="bg-[#FAFAF8] px-4 py-2 rounded-lg text-xs font-bold text-[#111] border-2 border-[#1A1A1A] shadow-[3px_3px_0px_#1A1A1A] hover:-translate-y-0.5 hover:-translate-x-0.5 hover:shadow-[5px_5px_0px_#1A1A1A] transition-all flex items-center gap-2"
         >
           <ArrowLeft size={14} /> Back to home
         </Link>
@@ -176,7 +176,7 @@ export default function PrivacyPage() {
         <aside className="w-full md:w-60 shrink-0 md:sticky md:top-24 order-2 md:order-1">
           <div className="animate-in fade-in slide-in-from-bottom-8 duration-500 fill-mode-both">
             <div className="bg-white rounded-xl p-5 border-2 border-[#1A1A1A] shadow-[4px_4px_0px_#1A1A1A]">
-              <div className="text-[11px] font-bold text-gray-500 uppercase tracking-widest mb-3">
+              <div className="text-xs font-bold text-gray-500 uppercase tracking-widest mb-3">
                 On this page
               </div>
               <div className="flex flex-col gap-1">
@@ -184,7 +184,7 @@ export default function PrivacyPage() {
                   <a
                     key={s.title}
                     href={`#${s.title.toLowerCase().replace(/\s+/g, "-")}`}
-                    className="flex items-center gap-2 mt-1 py-2 px-3 rounded-lg text-[13px] font-bold text-[#111] tracking-tight transition-colors border-2 border-transparent hover:bg-[#FAFAF8] hover:border-[#1A1A1A]"
+                    className="flex items-center gap-2 mt-1 py-2 px-3 rounded-lg text-xs font-bold text-[#111] tracking-tight transition-colors border-2 border-transparent hover:bg-[#FAFAF8] hover:border-[#1A1A1A]"
                   >
                     <span
                       className="w-5 h-5 border-[1.5px] border-[#1A1A1A] rounded flex items-center justify-center shrink-0"
@@ -231,7 +231,7 @@ export default function PrivacyPage() {
 
           <div className="animate-in fade-in slide-in-from-bottom-8 duration-500 delay-200 fill-mode-both mb-10">
             <div className="border-2 border-[#1A1A1A] shadow-[4px_4px_0px_#1A1A1A] bg-[#FFF3B0] rounded-xl p-6 md:p-7">
-              <div className="font-display font-bold text-[15px] mb-3 uppercase tracking-wide">
+              <div className="font-display font-bold text-sm mb-3 uppercase tracking-wide">
                 TL;DR
               </div>
               <div className="flex flex-col gap-2">
@@ -295,13 +295,13 @@ export default function PrivacyPage() {
             <div className="flex gap-4 flex-wrap">
               <a
                 href="mailto:atharvdange.dev@proton.me"
-                className="bg-[#93CDFF] px-5 py-2.5 rounded-lg text-[13px] text-[#111] font-bold border-2 border-[#1A1A1A] shadow-[3px_3px_0px_#1A1A1A] hover:-translate-y-0.5 hover:-translate-x-0.5 hover:shadow-[5px_5px_0px_#1A1A1A] transition-all no-underline inline-flex items-center"
+                className="bg-[#93CDFF] px-5 py-2.5 rounded-lg text-xs text-[#111] font-bold border-2 border-[#1A1A1A] shadow-[3px_3px_0px_#1A1A1A] hover:-translate-y-0.5 hover:-translate-x-0.5 hover:shadow-[5px_5px_0px_#1A1A1A] transition-all no-underline inline-flex items-center"
               >
                 atharvdange.dev@proton.me
               </a>
               <Link
                 href="/terms"
-                className="bg-[#FAFAF8] px-5 py-2.5 rounded-lg text-[13px] text-[#111] font-bold border-2 border-[#1A1A1A] shadow-[3px_3px_0px_#1A1A1A] hover:-translate-y-0.5 hover:-translate-x-0.5 hover:shadow-[5px_5px_0px_#1A1A1A] transition-all no-underline inline-flex items-center"
+                className="bg-[#FAFAF8] px-5 py-2.5 rounded-lg text-xs text-[#111] font-bold border-2 border-[#1A1A1A] shadow-[3px_3px_0px_#1A1A1A] hover:-translate-y-0.5 hover:-translate-x-0.5 hover:shadow-[5px_5px_0px_#1A1A1A] transition-all no-underline inline-flex items-center"
               >
                 Read Terms of Service
               </Link>

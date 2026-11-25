@@ -207,7 +207,7 @@ function TripCard({
             <div className="flex items-center gap-1.5 shrink-0">
               <Badge
                 className={cn(
-                  "border text-[11px] px-2 py-0.5 rounded-full",
+                  "border text-xs px-2 py-0.5 rounded-full",
                   status.className,
                 )}
               >
@@ -289,12 +289,12 @@ function TripCard({
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#6B7280] bg-brand-cream border border-[#e5e7eb] rounded-lg px-2.5 py-1.5 mb-4">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-[#6B7280] bg-brand-cream border border-[#e5e7eb] rounded-lg px-2.5 py-1.5 mb-4">
             <Calendar size={11} />
             <span>
               {trip.startDate} → {trip.endDate}
             </span>
-            <span className="ml-auto font-mono text-[10px] text-[#9CA3AF]">
+            <span className="ml-auto font-mono text-xs text-[#4B5563]">
               {trip.daysCount}d
             </span>
           </div>
@@ -306,13 +306,13 @@ function TripCard({
               {trip.tags.slice(0, 3).map((tag, i) => (
                 <span
                   key={i}
-                  className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold bg-zinc-100 border border-zinc-300 text-zinc-700 uppercase"
+                  className="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-bold bg-zinc-100 border border-zinc-300 text-zinc-700 uppercase"
                 >
                   {tag}
                 </span>
               ))}
               {trip.tags.length > 3 && (
-                <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold bg-zinc-100 border border-zinc-300 text-zinc-700 uppercase">
+                <span className="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-bold bg-zinc-100 border border-zinc-300 text-zinc-700 uppercase">
                   +{trip.tags.length - 3}
                 </span>
               )}
@@ -339,12 +339,12 @@ function TripCard({
                   </div>
                 )}
               </div>
-              <span className="text-[11px] font-medium text-[#6B7280]">
+              <span className="text-xs font-medium text-[#6B7280]">
                 {trip.memberCount} members
               </span>
             </div>
 
-            <span className="flex items-center gap-1 text-[11px] font-medium text-[#6B7280]">
+            <span className="flex items-center gap-1 text-xs font-medium text-[#6B7280]">
               <CheckCircle2 size={11} />
               {trip.activityCount} activities
             </span>
@@ -352,18 +352,18 @@ function TripCard({
 
           <div className="mt-3 pt-3 border-t border-[#f3f4f6] flex items-center justify-between">
             {trip.status !== "completed" ? (
-              <p className="flex items-center gap-1 text-[11px] font-semibold text-[#9CA3AF]">
+              <p className="flex items-center gap-1 text-xs font-semibold text-[#4B5563]">
                 <Clock size={11} />
                 {trip.daysUntil > 0
                   ? `${trip.daysUntil} days away`
                   : "Happening now"}
               </p>
             ) : (
-              <span className="text-[11px] font-semibold text-[#9CA3AF]">
+              <span className="text-xs font-semibold text-[#4B5563]">
                 Trip completed
               </span>
             )}
-            <span className="flex items-center gap-1 text-[11px] font-bold text-[#111] sm:opacity-0 sm:group-hover:opacity-100 transition-opacity duration-150">
+            <span className="flex items-center gap-1 text-xs font-bold text-[#111] sm:opacity-0 sm:group-hover:opacity-100 transition-opacity duration-150">
               View trip <ArrowRight size={11} />
             </span>
           </div>
@@ -533,7 +533,7 @@ export default function DashboardPage() {
             <h1 className="font-display font-black text-4xl tracking-tight uppercase">
               Your Trips
             </h1>
-            <p className="hidden pointer-coarse:flex items-center gap-1.5 mt-1.5 text-xs text-[#9CA3AF] font-medium">
+            <p className="hidden pointer-coarse:flex items-center gap-1.5 mt-1.5 text-xs text-[#4B5563] font-medium">
               <Vibrate size={11} />
               Haptic feedback is on! tap any button to feel it
             </p>
@@ -578,7 +578,7 @@ export default function DashboardPage() {
                   <p className="font-display font-black text-2xl tracking-tight">
                     {stat.value}
                   </p>
-                  <p className="text-[11px] text-[#6B7280] font-medium">
+                  <p className="text-xs text-[#6B7280] font-medium">
                     {stat.label}
                   </p>
                 </div>

@@ -43,7 +43,7 @@ export function HowItWorks() {
                 <h3 className="font-display font-bold text-[22px] mb-2 text-[#111]">
                   {step.title}
                 </h3>
-                <p className="text-gray-500 text-[15px] leading-relaxed font-medium m-0 max-w-[560px]">
+                <p className="text-gray-500 text-sm leading-relaxed font-medium m-0 max-w-[560px]">
                   {step.desc}
                 </p>
               </div>

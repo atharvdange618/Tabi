@@ -240,13 +240,13 @@ export function DiscoverTripCard({ trip, index }: DiscoverTripCardProps) {
               {visibleTags.map((tag, i) => (
                 <span
                   key={i}
-                  className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-zinc-100 border border-zinc-300 text-zinc-700 uppercase"
+                  className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-zinc-100 border border-zinc-300 text-zinc-700 uppercase"
                 >
                   {tag}
                 </span>
               ))}
               {overflowTags > 0 && (
-                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-zinc-100 border border-zinc-300 text-zinc-700 uppercase">
+                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-zinc-100 border border-zinc-300 text-zinc-700 uppercase">
                   +{overflowTags}
                 </span>
               )}

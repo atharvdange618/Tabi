@@ -8,9 +8,9 @@ import type { Day, Activity } from "shared/types";
 
 const START_HOUR = 6;
 const END_HOUR = 23;
-const HOUR_HEIGHT = 64;
+const HOUR_HEIGHT = 80;
 const COL_WIDTH = 220;
-const HOUR_GUTTER = 52;
+const HOUR_GUTTER = 64;
 
 const HOURS = Array.from(
   { length: END_HOUR - START_HOUR },
@@ -84,7 +84,7 @@ function ActivityBlock({
       ? endMin - startMin
       : 60;
 
-  const height = Math.max(28, durationMin * (HOUR_HEIGHT / 60));
+  const height = Math.max(32, durationMin * (HOUR_HEIGHT / 60));
   const colorClass = activityColor(activity.type);
 
   return (
@@ -99,20 +99,20 @@ function ActivityBlock({
       style={{ top: clampedStartOffset, height }}
       title={activity.title}
     >
-      <p className="font-display font-bold text-[11px] text-[#111] leading-tight truncate">
+      <p className="font-display font-bold text-xs text-[#111] leading-tight truncate">
         {activity.title}
       </p>
-      {height > 38 && activity.startTime && (
-        <p className="text-[9px] font-mono text-[#333] flex items-center gap-0.5 mt-0.5">
-          <Clock size={7} />
+      {height >= 54 && activity.startTime && (
+        <p className="mt-0.5 flex items-center gap-1 text-xs text-[#333] tabular-nums">
+          <Clock size={12} className="shrink-0" />
           {formatDisplayTime(activity.startTime)}
           {activity.endTime && ` → ${formatDisplayTime(activity.endTime)}`}
         </p>
       )}
-      {height > 56 && activity.location && (
-        <p className="text-[9px] text-[#444] flex items-center gap-0.5 mt-0.5 truncate">
-          <MapPin size={7} />
-          {activity.location}
+      {height >= 78 && activity.location && (
+        <p className="mt-0.5 flex items-center gap-1 text-xs text-[#444]">
+          <MapPin size={12} className="shrink-0" />
+          <span className="truncate">{activity.location}</span>
         </p>
       )}
       {isConflicted && (
@@ -176,14 +176,14 @@ export function CalendarView({
                     !isLast && "border-r border-[#1A1A1A]/20",
                   )}
                 >
-                  <p className="text-[10px] font-bold text-[#9CA3AF] uppercase tracking-wider">
+                  <p className="text-xs font-bold text-[#4B5563] uppercase tracking-wider">
                     Day {i + 1}
                   </p>
                   <p className="font-display font-black text-sm text-[#111] mt-0.5">
                     {dateLabel}
                   </p>
                   {day.label && (
-                    <p className="text-[10px] text-[#9CA3AF] mt-0.5 truncate">
+                    <p className="text-xs text-[#4B5563] mt-0.5 truncate">
                       {day.label}
                     </p>
                   )}
@@ -199,7 +199,7 @@ export function CalendarView({
                 className="shrink-0 border-r border-[#1A1A1A]/20 flex items-center justify-center py-2"
               >
                 <span
-                  className="text-[9px] font-bold text-[#9CA3AF] uppercase tracking-wider"
+                  className="text-xs font-bold text-[#4B5563] uppercase tracking-wider"
                   style={{
                     writingMode: "vertical-rl",
                     transform: "rotate(180deg)",
@@ -226,7 +226,7 @@ export function CalendarView({
                         title={act.title}
                         className={cn(
                           "rounded-md border border-[#1A1A1A]/20 px-2 py-0.5",
-                          "text-[10px] font-bold text-[#111] truncate",
+                          "text-xs font-bold text-[#111] truncate",
                           activityColor(act.type),
                         )}
                       >
@@ -253,7 +253,7 @@ export function CalendarView({
                   }}
                   className="absolute left-0 right-0 flex items-start justify-end pr-2 pt-1"
                 >
-                  <span className="text-[9px] font-mono text-[#9CA3AF] leading-none">
+                  <span className="text-xs font-mono text-[#4B5563] leading-none">
                     {formatHour(h)}
                   </span>
                 </div>

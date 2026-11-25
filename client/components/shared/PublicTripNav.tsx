@@ -36,7 +36,7 @@ export function PublicTripNav() {
       <div className="flex items-center gap-2">
         <div className="flex items-center gap-1.5 bg-brand-cream border border-[#e5e7eb] rounded-full px-3 py-1.5">
           <Globe size={11} className="text-[#6B7280]" />
-          <span className="text-[11px] font-semibold text-[#6B7280]">
+          <span className="text-xs font-semibold text-[#6B7280]">
             Public itinerary
           </span>
         </div>

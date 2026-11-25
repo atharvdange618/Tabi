@@ -20,7 +20,7 @@ export function HomeFooter() {
             <Link
               key={link}
               href={`/${link.toLowerCase()}`}
-              className="font-bold text-[13px] text-[#111111] no-underline"
+              className="font-bold text-xs text-[#111111] no-underline"
             >
               {link}
             </Link>
@@ -28,13 +28,13 @@ export function HomeFooter() {
 
           <Link
             href="/story"
-            className="font-bold text-[13px] text-[#111111] no-underline"
+            className="font-bold text-xs text-[#111111] no-underline"
           >
             The Story ❤️
           </Link>
         </div>
 
-        <p className="text-gray-500 text-[13px] font-medium m-0 w-full text-center">
+        <p className="text-gray-500 text-xs font-medium m-0 w-full text-center">
           &copy; {new Date().getFullYear()} Tabi. Built for the journey.
         </p>
       </div>
