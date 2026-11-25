@@ -1,7 +1,8 @@
 import mongoose from "mongoose";
-import type {
-  TripProposalPayload,
-  TripProposalReview,
+import {
+  estimateItinerary,
+  type TripProposalPayload,
+  type TripProposalReview,
 } from "../../../shared/validations/mcp.ts";
 import { ConflictError, NotFoundError } from "../lib/errors.ts";
 import { TripChangeProposal, type TripChangeProposalDocument } from "../models/TripChangeProposal.ts";
@@ -22,7 +23,7 @@ function toReview(proposal: TripChangeProposalDocument): TripProposalReview {
   if (!tripId && proposal.expiresAt.getTime() <= Date.now()) {
     throw new ConflictError("Trip proposal expired. Prepare a new proposal.");
   }
-  const { title, departureLocation, destination, startDate, endDate, travelerCount, totalBudget } = proposal.payload;
+  const { title, departureLocation, destination, startDate, endDate, travelerCount, totalBudget, itinerary } = proposal.payload;
   let status: TripProposalReview["status"] = "pending";
   if (tripId) {
     status = "applied";
@@ -34,6 +35,7 @@ function toReview(proposal: TripChangeProposalDocument): TripProposalReview {
       title, departureLocation, destination, startDate, endDate,
       travelerCount: travelerCount ?? null,
       totalBudget: totalBudget ?? null,
+      ...(itinerary && { itinerary, estimate: estimateItinerary(itinerary, totalBudget) }),
       isPublic: false,
     },
     status,
@@ -75,7 +77,7 @@ export async function applyTripChange(userId: string, proposalId: string) {
       throw new ConflictError("Approve this proposal in Tabi first.");
     }
 
-    const { title, departureLocation, destination, startDate, endDate, travelerCount, totalBudget } = proposal.payload;
+    const { title, departureLocation, destination, startDate, endDate, travelerCount, totalBudget, itinerary } = proposal.payload;
     const trip = await createTrip(userId, {
       title,
       destination,
@@ -86,6 +88,7 @@ export async function applyTripChange(userId: string, proposalId: string) {
     }, {
       session,
       planning: { departureLocation, travelerCountUndecided: travelerCount == null },
+      itinerary,
     });
     proposal.tripId = trip._id;
     proposal.purgeAt = undefined;

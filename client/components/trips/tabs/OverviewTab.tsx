@@ -26,6 +26,7 @@ import { memberBg, toInitials } from "@/lib/helpers";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import type { TabValue } from "@/store/tripStore";
+import { ApprovedTripResearch } from "@/components/trips/ResearchedItinerary";
 
 const RESERVATION_ICONS: Record<
   string,
@@ -182,6 +183,10 @@ export function OverviewTab({ tripId }: { tripId: string; canEdit: boolean }) {
         )}
       </div>
 
+      {trip?.planning?.itinerary && (
+        <ApprovedTripResearch itinerary={trip.planning.itinerary} />
+      )}
+
       {budgetSummary && budgetSummary.totalBudget > 0 && (
         <div className="bg-white border-2 border-[#1A1A1A] rounded-xl p-4 shadow-[4px_4px_0px_#1A1A1A]">
           <div className="flex items-center justify-between mb-2">
@@ -237,7 +242,7 @@ export function OverviewTab({ tripId }: { tripId: string; canEdit: boolean }) {
             </button>
           </div>
           {upcomingReservations.length === 0 ? (
-            <p className="text-sm text-[#9CA3AF]">No upcoming reservations</p>
+            <p className="text-sm text-[#4B5563]">No upcoming reservations</p>
           ) : (
             <div className="space-y-2.5">
               {upcomingReservations.map((r) => {
@@ -250,7 +255,7 @@ export function OverviewTab({ tripId }: { tripId: string; canEdit: boolean }) {
                     <div className="min-w-0">
                       <p className="text-sm font-bold truncate">{r.title}</p>
                       {r.datetime && (
-                        <p className="text-[10px] text-[#9CA3AF]">
+                        <p className="text-xs text-[#4B5563]">
                           {format(new Date(r.datetime), "MMM d, h:mm a")}
                         </p>
                       )}
@@ -276,7 +281,7 @@ export function OverviewTab({ tripId }: { tripId: string; canEdit: boolean }) {
               </button>
             </div>
             {checklistStats.total === 0 ? (
-              <p className="text-sm text-[#9CA3AF] mt-1.5">No items yet</p>
+              <p className="text-sm text-[#4B5563] mt-1.5">No items yet</p>
             ) : (
               <div className="mt-2 flex items-center gap-2">
                 <span className="font-display font-black text-2xl">
@@ -302,7 +307,7 @@ export function OverviewTab({ tripId }: { tripId: string; canEdit: boolean }) {
               </button>
             </div>
             {openPolls.length === 0 ? (
-              <p className="text-sm text-[#9CA3AF]">No active polls</p>
+              <p className="text-sm text-[#4B5563]">No active polls</p>
             ) : (
               <div className="space-y-1.5">
                 {openPolls.map((p) => (
@@ -311,7 +316,7 @@ export function OverviewTab({ tripId }: { tripId: string; canEdit: boolean }) {
                     <p className="text-xs font-medium truncate flex-1">
                       {p.question}
                     </p>
-                    <span className="text-[10px] text-[#9CA3AF] shrink-0">
+                    <span className="text-xs text-[#4B5563] shrink-0">
                       {p.options.reduce((s, o) => s + o.votes.length, 0)} votes
                     </span>
                   </div>
@@ -335,7 +340,7 @@ export function OverviewTab({ tripId }: { tripId: string; canEdit: boolean }) {
           </button>
         </div>
         {activeMembers.length === 0 ? (
-          <p className="text-sm text-[#9CA3AF]">No members yet</p>
+          <p className="text-sm text-[#4B5563]">No members yet</p>
         ) : (
           <div className="flex flex-wrap gap-2">
             {activeMembers.map((m, i) => (
@@ -349,10 +354,10 @@ export function OverviewTab({ tripId }: { tripId: string; canEdit: boolean }) {
                 <div className="w-5 h-5 rounded-full border border-[#1A1A1A]/30 flex items-center justify-center text-[9px] font-black bg-white/60">
                   {toInitials(m.userId?.name)}
                 </div>
-                <span className="text-[11px] font-bold truncate max-w-20">
+                <span className="text-xs font-bold truncate max-w-20">
                   {m.userId?.name?.split(" ")[0]}
                 </span>
-                <span className="text-[10px] text-[#6B7280] capitalize">
+                <span className="text-xs text-[#6B7280] capitalize">
                   {m.role}
                 </span>
               </div>
@@ -393,7 +398,7 @@ function StatCard({
         <Icon size={15} />
       </div>
       <p className="font-display font-black text-xl leading-tight">{value}</p>
-      <p className="text-[11px] text-[#6B7280] font-medium mt-0.5">{label}</p>
+      <p className="text-xs text-[#6B7280] font-medium mt-0.5">{label}</p>
     </div>
   );
 }

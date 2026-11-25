@@ -78,6 +78,60 @@ async function prepare(overrides: Record<string, unknown> = {}): Promise<string>
 }
 
 describe("MCP trip creation", () => {
+  it("accepts a researched itinerary through MCP and returns the same preview to Tabi", async () => {
+    const traveler = await user();
+    const startDate = "2026-12-24";
+    const endDate = "2026-12-25";
+    const checkedAt = "2026-11-25T16:40:00Z";
+    const itinerary = [
+      {
+        date: startDate,
+        stops: [
+          {
+            title: "Outbound", location: "Goa", type: "transport", startTime: "06:00", endTime: "15:00",
+            costPaise: null, travel: { mode: "Car", minutes: null, leg: "outbound" },
+          },
+          {
+            title: "GTDC stay", location: "Goa", type: "accommodation", costPaise: null,
+            checks: [
+              {
+                label: "Panaji Residency", status: "unverified", checkedAt, from: startDate, through: endDate,
+                sourceUrl: "https://goa-tourism.com/stay/panaji-residency/",
+                action: "Ask GTDC for a room and the total holiday rate for December 24–25.",
+              },
+              {
+                label: "Old Goa Residency", status: "unverified", checkedAt, from: startDate, through: endDate,
+                sourceUrl: "https://goa-tourism.com/stay/old-goa-residency/",
+                action: "Check the alternative before committing to transport.",
+              },
+            ],
+          },
+        ],
+      },
+      {
+        date: endDate,
+        stops: [
+          {
+            title: "Breakfast", location: "Goa", type: "food", startTime: "08:00", endTime: "09:00", costPaise: 50000,
+          },
+          {
+            title: "Return", location: "Pune", type: "transport", startTime: "10:00", endTime: "19:00",
+            costPaise: null, travel: { mode: "Car", minutes: null, leg: "return" },
+          },
+        ],
+      },
+    ];
+    const result = await call("prepare_trip_change", { ...plan, startDate, endDate, itinerary });
+    const { proposalId } = z.object({ proposalId: z.string() }).parse(result.structuredContent);
+    const review = await preview(proposalId).expect(200);
+    expect(review.body.data.preview).toMatchObject({ itinerary, estimate: { knownPaise: 50000 } });
+    expect(result.structuredContent?.preview).toEqual(review.body.data.preview);
+    expect(await Trip.countDocuments({ createdBy: traveler._id })).toBe(0);
+    await approve(proposalId).expect(200);
+    const { tripId } = z.object({ tripId: z.string() }).parse((await call("create_trip", { proposalId })).structuredContent);
+    const saved = await request(app).get(`/api/v1/trips/${tripId}`).set("x-test-session", "traveler").expect(200);
+    expect(saved.body.data).toMatchObject({ isPublic: false, planning: { itinerary } });
+  });
   it.each([
     { endDate: "2027-01-09" },
     { endDate: "2027-02-09" },

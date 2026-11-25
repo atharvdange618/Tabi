@@ -1,4 +1,5 @@
 import type { CloudinaryResourceType } from "../../server/src/models/File.ts";
+import type { SavedItinerary } from "../validations/mcp.ts";
 // ============================================================
 // Shared Type Definitions for Tabi
 // Used by both client and server
@@ -113,6 +114,8 @@ export interface Trip {
   planning?: {
     departureLocation: string;
     travelerCountUndecided?: boolean;
+    itinerary?: SavedItinerary;
+    approvedBudget?: number;
   };
   coverImageUrl?: string;
   isPublic?: boolean;

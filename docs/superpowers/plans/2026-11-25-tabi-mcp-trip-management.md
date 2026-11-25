@@ -71,6 +71,12 @@ Primary references — [Clerk Express MCP guide](https://clerk.com/docs/expressj
 
 **Exit** — Tabi displays a private, sourced itinerary with usable timings, trip and daily cost estimates, booking actions and actionable uncertainties.
 
+**Implementation check, November 25, 2026** — The proposal, timing and cost validation, approval view, transactional save, and saved itinerary and budget views are implemented. The automated Goa flow compares the MCP preview with Tabi’s saved trip. The deterministic fixtures also exercise missing costs, an unavailable stay, a booking deadline, a sourced seasonal closure, and rollback after an activity write fails.
+
+**Goa pilot research** — The Pune to Goa pilot covered December 24–25, 2026. The GTDC property pages give peak-season terms and contacts. Room availability and the exact group price remain unverified. Ask GTDC for a room and the tax-inclusive rate for those dates before committing to transport. [Panaji Residency](https://goa-tourism.com/stay/panaji-residency/) · [Old Goa Residency](https://goa-tourism.com/stay/old-goa-residency/).
+
+**Live Codex verification, November 25, 2026** — Codex CLI `0.171.0-alpha.13.2` prepared the proposal against the local development stack. Atharv approved it in Tabi and the Codex MCP client saved it. The saved itinerary matched the approved dates and schedule, both stays remained marked unverified, and Budget showed ₹1,600 and ₹600 for a ₹2,200 known subtotal. Lodging and round-trip driving costs remained unknown. Repeating the save returned the same trip ID. The public trip endpoint returned HTTP 403. Claude Code and OpenCode still need live checks before claiming support there.
+
 ## Task 4 — Read and search existing trips
 
 **Estimate** — 3–5 hours.

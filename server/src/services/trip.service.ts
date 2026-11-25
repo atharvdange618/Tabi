@@ -34,6 +34,8 @@ import type {
   CreateTripPayload,
   UpdateTripPayload,
 } from "../../../shared/validations/index.ts";
+import type { TripProposalPayload } from "../../../shared/validations/mcp.ts";
+import type { ActivityDocument } from "../models/Activity.ts";
 import { dateKey, getDatesInRange } from "../lib/helpers.ts";
 import cloudinary from "../lib/cloudinary.ts";
 import logger from "../lib/logger.ts";
@@ -45,7 +47,11 @@ import logger from "../lib/logger.ts";
 export async function createTrip(
   userId: string,
   payload: CreateTripPayload,
-  options?: { session: ClientSession; planning: NonNullable<SharedTrip["planning"]> },
+  options?: {
+    session: ClientSession;
+    planning: NonNullable<SharedTrip["planning"]>;
+    itinerary?: TripProposalPayload["itinerary"];
+  },
 ) {
   const startDate = new Date(payload.startDate);
   const endDate = new Date(payload.endDate);
@@ -111,10 +117,43 @@ export async function createTrip(
 
     const dates = getDatesInRange(startDate, endDate);
     if (dates.length > 0) {
-      await Day.insertMany(
+      const days = await Day.insertMany(
         dates.map((date) => ({ tripId: created._id, date })),
         { ordered: false, session },
       );
+      if (options?.itinerary) {
+        const daysByDate = new Map(days.map((day) => [dateKey(day.date), day._id]));
+        const activities: Pick<ActivityDocument,
+          "_id" | "tripId" | "dayId" | "createdBy" | "title" | "type" | "startTime" |
+          "endTime" | "location" | "notes" | "position" | "estimatedCost"
+        >[] = [];
+        const itinerary = options.itinerary.map(({ date, stops }) => {
+          const dayId = daysByDate.get(date);
+          if (!dayId) {
+            throw new ValidationError("Itinerary day is outside the trip dates.");
+          }
+          return {
+            date,
+            stops: stops.map((stop, position) => {
+              const activityId = new mongoose.Types.ObjectId();
+              const { title, type, startTime, endTime, location, notes, costPaise } = stop;
+              activities.push({
+                _id: activityId,
+                tripId: created._id,
+                dayId,
+                createdBy: ownerId,
+                title, type, startTime, endTime, location, notes: notes ?? "",
+                position: (position + 1) * 1024,
+                estimatedCost: costPaise === null ? undefined : costPaise / 100,
+              });
+              return { ...stop, activityId: activityId.toString() };
+            }),
+          };
+        });
+        await Activity.insertMany(activities, { session });
+        created.planning = { ...options.planning, itinerary, approvedBudget: payload.initialBudget };
+        await created.save({ session });
+      }
     }
 
     if (payload.initialBudget !== undefined) {

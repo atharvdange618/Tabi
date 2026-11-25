@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import type { TripProposalReview } from "shared/validations/mcp";
+import { estimateItinerary, type TripProposalReview } from "shared/validations/mcp";
 import { describe, expect, it, vi } from "vitest";
 import TripChangePage from "./page";
 
@@ -33,6 +33,32 @@ const proposal: TripProposalReview = {
 };
 
 describe("trip approval page", () => {
+  it("shows costs and booking actions for the exact itinerary before approval", () => {
+    const itinerary = [{
+      date: "2027-01-10",
+      stops: [{
+        title: "Panaji stay", type: "accommodation" as const, location: "Panaji", costPaise: null,
+        checks: [{
+          label: "Check rooms", status: "unverified" as const,
+          action: "Call the hotel before buying tickets.",
+          sourceUrl: "https://hotel.example.com/",
+          checkedAt: "2026-11-25T10:00:00Z",
+        }],
+      }],
+    }];
+    mocks.useQuery.mockReturnValue({
+      data: { ...proposal, preview: { ...proposal.preview, itinerary, estimate: estimateItinerary(itinerary, 2000) } },
+    });
+    const page = renderToStaticMarkup(<TripChangePage />);
+
+    expect(page).toContain("Known subtotal");
+    expect(page).toContain("Budget fit unresolved");
+    expect(page).toContain("Panaji stay");
+    expect(page).toContain("unverified");
+    expect(page).toContain("Call the hotel before buying tickets.");
+    expect(page).toContain('href="https://hotel.example.com/"');
+    expect(page.indexOf("Panaji stay")).toBeLessThan(page.indexOf("Approve private trip"));
+  });
   it("shows the private proposal and both undecided fields before approval", () => {
     mocks.useQuery.mockReturnValue({ data: proposal });
     const page = renderToStaticMarkup(<TripChangePage />);

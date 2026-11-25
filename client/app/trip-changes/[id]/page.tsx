@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import type { ApiResponse } from "shared/types";
 import type { TripProposalReview } from "shared/validations/mcp";
+import { ItineraryEstimate, ResearchedItinerary } from "@/components/trips/ResearchedItinerary";
 import { Button } from "@/components/ui/button";
 import api from "@/lib/axios";
 import { formatDateRange } from "@/lib/helpers";
@@ -71,6 +72,13 @@ export default function TripChangePage() {
                 : new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" })
                   .format(proposal.preview.totalBudget)}</dd>
             </dl>
+            {proposal.preview.estimate && <ItineraryEstimate estimate={proposal.preview.estimate} />}
+            {proposal.preview.itinerary && (
+              <section className="space-y-3">
+                <h2 className="font-display text-lg font-bold">Proposed itinerary</h2>
+                <ResearchedItinerary itinerary={proposal.preview.itinerary} />
+              </section>
+            )}
             {proposal.status === "pending" && status !== 409 && status !== 404 && (
               <>
                 <p className="text-sm text-[#6B7280]">

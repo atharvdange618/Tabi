@@ -241,7 +241,7 @@ export default function TripPage() {
                   {trip.title}
                 </h1>
                 <Badge
-                  className={`border text-[11px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1 ${
+                  className={`border text-xs font-bold px-2 py-0.5 rounded-full flex items-center gap-1 ${
                     trip.coverImageUrl
                       ? "bg-white/20 border-white/40 text-white backdrop-blur-sm"
                       : roleCls
@@ -346,7 +346,7 @@ export default function TripPage() {
               </TabsContent>
 
               <TabsContent value="budget" className="mt-0">
-                <BudgetTab tripId={tripId} canEdit={canEdit} />
+                <BudgetTab tripId={tripId} canEdit={canEdit} planning={trip.planning} />
               </TabsContent>
 
               <TabsContent value="files" className="mt-0">

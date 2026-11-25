@@ -1,6 +1,7 @@
 import mongoose, { Schema, type InferSchemaType } from "mongoose";
+import type { TripProposalPayload } from "../../../shared/validations/mcp.ts";
 
-const payloadSchema = new Schema({
+const payloadSchema = new Schema<TripProposalPayload>({
   title: { type: String, required: true },
   departureLocation: { type: String, required: true },
   destination: { type: String, required: true },
@@ -8,6 +9,7 @@ const payloadSchema = new Schema({
   endDate: { type: String, required: true },
   travelerCount: { type: Number },
   totalBudget: { type: Number },
+  itinerary: { type: Schema.Types.Mixed },
 }, { _id: false });
 
 const proposalSchema = new Schema({
