@@ -76,4 +76,33 @@ describe("trip approval page", () => {
     expect(page).toContain("Return to your agent to create the trip.");
     expect(page).not.toContain("Approve private trip");
   });
+
+  it("renders the destructive confirmation with a black label", () => {
+    const deletion: TripProposalReview = {
+      action: "delete",
+      status: "pending",
+      expiresAt: proposal.expiresAt,
+      preview: {
+        action: "delete",
+        tripId: "507f1f77bcf86cd799439011",
+        title: "Goa trip",
+        destination: "Goa",
+        startDate: "2027-01-10",
+        endDate: "2027-01-12",
+        cascadeCounts: {
+          days: 3, activities: 5, members: 1, pendingInvites: 0, reservations: 0,
+          expenses: 0, settlements: 0, checklists: 0, checklistItems: 0, files: 0,
+          comments: 0, polls: 0, notifications: 0, hasBudgetSettings: false,
+        },
+      },
+    };
+    mocks.useQuery.mockReturnValue({ data: deletion });
+    const page = renderToStaticMarkup(<TripChangePage />);
+
+    const confirmButton = page.match(/<button\b[^>]*>Confirm delete trip<\/button>/)?.[0];
+    const classes = confirmButton?.match(/\bclass="([^"]*)"/)?.[1].split(" ");
+    expect(confirmButton).toContain('data-variant="destructive"');
+    expect(classes).toContain("text-black");
+    expect(classes).not.toContain("text-white");
+  });
 });

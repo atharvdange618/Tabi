@@ -229,6 +229,7 @@ export default function TripChangePage() {
               <Button
                 type="button"
                 variant="destructive"
+                className="text-black"
                 disabled={approval.isPending}
                 onClick={() => approval.mutate(true)}
               >

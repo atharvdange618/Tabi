@@ -7,6 +7,7 @@ import {
   type ConfirmedReservationSnapshot,
   type RemovedDayPreview,
   type ReplacedDayPreview,
+  type SavedItinerary,
   type TripDeletePreview,
   type TripDeleteProposalPayload,
   type TripProposalPayload,
@@ -484,7 +485,9 @@ async function applyTripChangeInternal(
         const dayByDate = new Map(days.map((d) => [dateKey(d.date), d._id]));
 
         const targetDayIds: mongoose.Types.ObjectId[] = [];
+        const revisedResearch: SavedItinerary = [];
         const newActivities: {
+          _id: mongoose.Types.ObjectId;
           tripId: mongoose.Types.ObjectId;
           dayId: mongoose.Types.ObjectId;
           createdBy: mongoose.Types.ObjectId;
@@ -504,8 +507,10 @@ async function applyTripChangeInternal(
             throw new ValidationError(`Date ${update.date} is outside the trip date range.`);
           }
           targetDayIds.push(dayId);
-          for (const [position, stop] of update.stops.entries()) {
+          const stops = update.stops.map((stop, position) => {
+            const activityId = new mongoose.Types.ObjectId();
             newActivities.push({
+              _id: activityId,
               tripId: tripObjId,
               dayId,
               createdBy: ownerObjId,
@@ -518,7 +523,9 @@ async function applyTripChangeInternal(
               position: (position + 1) * 1024,
               estimatedCost: stop.costPaise === null ? undefined : stop.costPaise / 100,
             });
-          }
+            return { ...stop, activityId: activityId.toString() };
+          });
+          revisedResearch.push({ date: update.date, stops });
         }
 
         const existingIds = await Activity.find({ tripId: tripObjId, dayId: { $in: targetDayIds } })
@@ -533,6 +540,18 @@ async function applyTripChangeInternal(
         }
         if (newActivities.length > 0) {
           await Activity.insertMany(newActivities, { session });
+        }
+
+        const trip = await Trip.findById(tripObjId).select("planning").session(session).lean();
+        if (trip?.planning) {
+          const researchByDate = new Map((trip.planning.itinerary ?? [])
+            .filter(({ date }) => dayByDate.has(date))
+            .map((day) => [day.date, day]));
+          for (const day of revisedResearch) {
+            researchByDate.set(day.date, day);
+          }
+          const itinerary = [...researchByDate.values()].sort((a, b) => a.date.localeCompare(b.date));
+          await Trip.updateOne({ _id: tripObjId }, { $set: { "planning.itinerary": itinerary } }, { session });
         }
       }
 

@@ -1,6 +1,6 @@
 import type { Request, RequestHandler } from "express";
 import type { Express } from "express";
-import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
+import { CallToolResultSchema, ListToolsResultSchema } from "@modelcontextprotocol/sdk/types.js";
 import { Types } from "mongoose";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -78,6 +78,29 @@ async function prepare(overrides: Record<string, unknown> = {}): Promise<string>
 }
 
 describe("MCP trip creation", () => {
+  it("advertises the inputs for creating, updating and deleting a trip", async () => {
+    const response = await request(app)
+      .post("/mcp")
+      .set("Accept", "application/json, text/event-stream")
+      .set("Authorization", "Bearer traveler")
+      .send({ jsonrpc: "2.0", id: 1, method: "tools/list" })
+      .expect(200);
+
+    const { tools } = ListToolsResultSchema.parse(response.body.result);
+    const prepareTool = tools.find(({ name }) => name === "prepare_trip_change");
+    expect(prepareTool?.inputSchema).toMatchObject({
+      type: "object",
+      properties: {
+        action: { enum: ["update", "delete"] },
+        title: { type: "string" },
+        itinerary: { type: "array" },
+        tripId: { type: "string" },
+        fields: { type: "object" },
+        itineraryUpdates: { type: "array" },
+      },
+    });
+  });
+
   it("accepts a researched itinerary through MCP and returns the same preview to Tabi", async () => {
     const traveler = await user();
     const startDate = "2026-12-24";

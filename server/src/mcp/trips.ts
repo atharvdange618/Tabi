@@ -1,7 +1,12 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { anyTripProposalSchema, tripProposalIdSchema } from "../../../shared/validations/mcp.ts";
-import { AppError, NotFoundError } from "../lib/errors.ts";
+import {
+  anyTripProposalSchema,
+  tripProposalIdSchema,
+  tripProposalSchema,
+  tripUpdateProposalSchema,
+} from "../../../shared/validations/mcp.ts";
+import { AppError, NotFoundError, ValidationError } from "../lib/errors.ts";
 import logger from "../lib/logger.ts";
 import { findDbUser } from "../middleware/auth.ts";
 import { findActiveMembership } from "../middleware/permissions.ts";
@@ -29,6 +34,13 @@ export const tripCreationInstructions =
   "To replan (such as finding another stay and adjusting affected days), inspect the trip with get_trip first, keep confirmed reservations and unaffected days in place, " +
   "recalculate travel times and costs for affected days, and propose only the changed fields or itineraryUpdates with prepare_trip_change (action: \"update\"). " +
   "After the user approves in Tabi, call apply_trip_change with that proposal ID.";
+
+// The MCP SDK only advertises tool inputs that have an object schema at the root.
+const prepareTripChangeInput = z.strictObject({
+  ...tripProposalSchema.shape,
+  ...tripUpdateProposalSchema.shape,
+  action: z.enum(["update", "delete"]).describe("Omit to create a trip."),
+}).partial();
 
 export function registerTripTools(server: McpServer, clerkId: string, clientUrl: string) {
   async function run(operation: (userId: string) => Promise<Record<string, unknown>>) {
@@ -59,11 +71,17 @@ export function registerTripTools(server: McpServer, clerkId: string, clientUrl:
   server.registerTool("prepare_trip_change", {
     description:
       "Prepare a private researched itinerary, trip field/itinerary update, or trip deletion for approval in Tabi. " +
+      "For creation, supply title, departureLocation, destination, startDate, and endDate. " +
+      "For update, supply action, tripId, and fields or itineraryUpdates. For deletion, supply only action and tripId. " +
       "Returns the preview, impact summary, and approval link.",
-    inputSchema: anyTripProposalSchema,
+    inputSchema: prepareTripChangeInput,
     annotations: { destructiveHint: false, openWorldHint: false },
   }, (payload) => run(async (userId) => {
-    const { proposalId, preview, expiresAt } = await prepareTripChange(userId, payload);
+    const proposal = anyTripProposalSchema.safeParse(payload);
+    if (!proposal.success) {
+      throw new ValidationError(z.prettifyError(proposal.error));
+    }
+    const { proposalId, preview, expiresAt } = await prepareTripChange(userId, proposal.data);
     return {
       proposalId, preview, expiresAt,
       approvalUrl: new URL(`/trip-changes/${proposalId}`, clientUrl).href,

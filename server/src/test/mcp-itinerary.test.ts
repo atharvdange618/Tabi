@@ -157,6 +157,7 @@ describe("MCP researched itineraries", () => {
     const created = await prepareTripChange(user.id, tripProposalSchema.parse(plan));
     await approveTripChange(user.id, created.proposalId);
     const tripId = await applyTripChange(user.id, created.proposalId);
+    const originalTrip = await Trip.findById(tripId).lean();
 
     const confirmedRes = await Reservation.create({
       tripId,
@@ -288,7 +289,23 @@ describe("MCP researched itineraries", () => {
     expect(resAfter?.title).toBe("Rescheduled Spice Tour");
     expect(resAfter?.status).toBe("confirmed");
     const day1 = await Day.findOne({ tripId, date: new Date("2026-12-24") }).lean();
-    const day1Acts = await Activity.find({ tripId, dayId: day1?._id }).lean();
+    const day1Acts = await Activity.find({ tripId, dayId: day1?._id }).sort({ position: 1 }).lean();
     expect(day1Acts.find((a) => a.title === "Miramar Residency")?.estimatedCost).toBe(30);
+
+    expect(await applyTripChange(user.id, freshReplan.proposalId)).toBe(tripId);
+    const updatedTrip = await Trip.findById(tripId).lean();
+    const saved = updatedTrip?.planning?.itinerary ?? [];
+    expect(saved[0]?.stops.map(({ activityId }) => activityId)).toEqual(day1Acts.map(({ _id }) => _id.toString()));
+    expect(saved[0]?.stops[2]).toMatchObject({
+      title: "Miramar Residency",
+      costPaise: 3000,
+      checks: [{ label: "Miramar Residency", sourceUrl, status: "available", checkedAt }],
+    });
+    expect(saved[1]).toEqual(originalTrip?.planning?.itinerary?.[1]);
+    expect(estimateItinerary(saved, updatedTrip?.planning?.approvedBudget)).toMatchObject({
+      knownPaise: 9203,
+      shortfallPaise: 3203,
+      missing: [],
+    });
   });
 });
