@@ -24,7 +24,11 @@ export const tripCreationInstructions =
   "Use group estimates in integer INR paise for transport, lodging, meals and activities. Count a round-trip fare or a multi-night quote once. Use null for unknown costs, including unconverted prices. " +
   "Summarize the proposed schedule, daily estimates, known subtotal, missing prices and booking actions. If over budget, show the shortfall and ask what can change before asking for approval. If costs are unresolved, give a next action. Keep confirmed reservations separate from availability checks. " +
   "When ready, share the Tabi approval link and ask for approval of the exact private proposal. " +
-  "Ask the user to return after approving, then call create_trip with that proposal ID. Report success only after the tool returns the trip link.";
+  "Ask the user to return after approving, then call create_trip with that proposal ID. Report success only after the tool returns the trip link. " +
+  "To read or search existing trips, use list_trips and get_trip (with include=[\"itinerary\", \"reservations\", \"budget\"] when needed). " +
+  "To replan (such as finding another stay and adjusting affected days), inspect the trip with get_trip first, keep confirmed reservations and unaffected days in place, " +
+  "recalculate travel times and costs for affected days, and propose only the changed fields or itineraryUpdates with prepare_trip_change (action: \"update\"). " +
+  "After the user approves in Tabi, call apply_trip_change with that proposal ID.";
 
 export function registerTripTools(server: McpServer, clerkId: string, clientUrl: string) {
   async function run(operation: (userId: string) => Promise<Record<string, unknown>>) {

@@ -151,4 +151,144 @@ describe("MCP researched itineraries", () => {
       write.mockRestore();
     }
   });
+
+  it("replans a sold-out stay while keeping confirmed reservations, unaffected days, and recalculating totals", async () => {
+    const user = await User.create({ clerkId: "replan-traveler", email: "replan@example.com", name: "Replan traveler" });
+    const created = await prepareTripChange(user.id, tripProposalSchema.parse(plan));
+    await approveTripChange(user.id, created.proposalId);
+    const tripId = await applyTripChange(user.id, created.proposalId);
+
+    const confirmedRes = await Reservation.create({
+      tripId,
+      createdBy: user._id,
+      type: "activity",
+      title: "Confirmed Spice Tour",
+      datetime: new Date("2026-12-25T10:00:00Z"),
+      status: "confirmed",
+    });
+
+    // Replan 2026-12-24 with an available stay costing 3000 paise, leaving 2026-12-25 untouched
+    const replan = await prepareTripChange(user.id, {
+      action: "update",
+      tripId,
+      itineraryUpdates: [
+        {
+          date: "2026-12-24",
+          stops: [
+            {
+              title: "Pune to Goa",
+              type: "transport",
+              location: "Goa",
+              startTime: "06:00",
+              endTime: "13:00",
+              costPaise: 5001,
+              travel: { mode: "Train", minutes: 420, leg: "outbound" },
+            },
+            {
+              title: "Lunch",
+              type: "food",
+              location: "Goa",
+              startTime: "13:30",
+              endTime: "14:15",
+              costPaise: 1202,
+            },
+            {
+              title: "Miramar Residency",
+              type: "accommodation",
+              location: "Miramar",
+              costPaise: 3000,
+              checks: [{
+                label: "Miramar Residency",
+                status: "available",
+                sourceUrl,
+                checkedAt,
+                from: "2026-12-24",
+                through: "2026-12-25",
+                action: "Book room online.",
+              }],
+            },
+          ],
+        },
+      ],
+    });
+
+    expect(replan.preview).toMatchObject({
+      action: "update",
+      tripId,
+      confirmedReservations: [
+        { reservationId: confirmedRes._id.toString(), title: "Confirmed Spice Tour", status: "confirmed" },
+      ],
+      estimate: {
+        previousKnownPaise: 6203,
+        knownPaise: 9203,
+        deltaPaise: 3000,
+        shortfallPaise: 3203,
+        missing: [],
+      },
+    });
+
+    await approveTripChange(user.id, replan.proposalId);
+
+    // Concurrent change to confirmed reservation invalidates the replan proposal
+    await Reservation.updateOne({ _id: confirmedRes._id }, { title: "Rescheduled Spice Tour" });
+    await expect(applyTripChange(user.id, replan.proposalId)).rejects.toThrow(/changed/i);
+
+    // Prepare fresh replan after reservation change, approve, and apply
+    const freshReplan = await prepareTripChange(user.id, {
+      action: "update",
+      tripId,
+      itineraryUpdates: [
+        {
+          date: "2026-12-24",
+          stops: [
+            {
+              title: "Pune to Goa",
+              type: "transport",
+              location: "Goa",
+              startTime: "06:00",
+              endTime: "13:00",
+              costPaise: 5001,
+              travel: { mode: "Train", minutes: 420, leg: "outbound" },
+            },
+            {
+              title: "Lunch",
+              type: "food",
+              location: "Goa",
+              startTime: "13:30",
+              endTime: "14:15",
+              costPaise: 1202,
+            },
+            {
+              title: "Miramar Residency",
+              type: "accommodation",
+              location: "Miramar",
+              costPaise: 3000,
+              checks: [{
+                label: "Miramar Residency",
+                status: "available",
+                sourceUrl,
+                checkedAt,
+                from: "2026-12-24",
+                through: "2026-12-25",
+                action: "Book room online.",
+              }],
+            },
+          ],
+        },
+      ],
+    });
+    await approveTripChange(user.id, freshReplan.proposalId);
+    const appliedTripId = await applyTripChange(user.id, freshReplan.proposalId);
+
+    expect(appliedTripId).toBe(tripId);
+    const day2 = await Day.findOne({ tripId, date: new Date("2026-12-25") }).lean();
+    const day2Acts = await Activity.find({ tripId, dayId: day2?._id }).lean();
+    expect(day2Acts.map((a) => a.title)).toEqual(["Goa to Pune"]);
+    const resAfter = await Reservation.findById(confirmedRes._id).lean();
+    expect(resAfter?.title).toBe("Rescheduled Spice Tour");
+    expect(resAfter?.status).toBe("confirmed");
+    const day1 = await Day.findOne({ tripId, date: new Date("2026-12-24") }).lean();
+    const day1Acts = await Activity.find({ tripId, dayId: day1?._id }).lean();
+    expect(day1Acts.find((a) => a.title === "Miramar Residency")?.estimatedCost).toBe(30);
+  });
 });

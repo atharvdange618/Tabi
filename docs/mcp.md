@@ -1,18 +1,56 @@
-# Plan a trip with Tabi MCP
+# Plan and manage trips with Tabi MCP
 
-For local development, run the Tabi client and server against the Clerk development instance and a dev database. Register the exact MCP resource URL in Clerk. Set `MCP_ENABLED=true` and `MCP_RESOURCE_URL=http://localhost:8000/mcp` for the local server, then connect Codex CLI.
+For local development, run the Tabi client and server against the Clerk development instance and a dev database. Register the exact MCP resource URL in Clerk. Set `MCP_ENABLED=true` and `MCP_RESOURCE_URL=http://localhost:8000/mcp` for the local server.
+
+## Supported clients and setup
+
+### Codex CLI (verified)
+
+Verified with Codex CLI `0.171.0-alpha.13.2` (Clerk Express `2.1.70`, MCP SDK `1.32.0`):
 
 ```sh
 codex mcp add tabi --url http://localhost:8000/mcp
 codex mcp login tabi
 ```
 
-Sign in to Tabi with the same account when reviewing a proposal. The [account-linking spike](superpowers/plans/2026-11-25-tabi-mcp-auth-spike.md) records the Codex CLI version and tested Clerk setup. Research requires a client with web access. Account linking and full itinerary research need a live check in each client before claiming support there.
+Sign in to Tabi with the same account when reviewing a proposal. The [account-linking spike](superpowers/plans/2026-11-25-tabi-mcp-auth-spike.md) records the OAuth PKCE, opaque-token, and revocation checks.
+
+### Claude Code and OpenCode (setup & pilot checklist)
+
+- **Claude Code**: `claude mcp add --transport http tabi http://localhost:8000/mcp` (authenticate via `/mcp`).
+- **OpenCode**: add `tabi` as a remote MCP server pointing to `http://localhost:8000/mcp` in `opencode.json` ([OpenCode MCP docs](https://opencode.ai/docs/mcp-servers/)).
+
+Both clients require a live smoke check (consent, Goa create, past-trip read, update/delete on a test trip, unavailable-inventory handling, and opening returned trip links) before claiming full support.
+
+### Account revocation
+
+Revoke the OAuth grant from your Clerk user profile or Clerk Dashboard. Subsequent MCP requests will fail with `401 invalid_token` until re-authorized.
+
+## Available MCP tools
+
+- `list_trips({ status?, query?, from?, to?, cursor? })`: list active-membership trips (`current`, `upcoming`, `past`, or `all`), search by title/destination, filter by date range, and paginate.
+- `get_trip({ tripId, include? })`: fetch a trip summary and optionally `itinerary`, `reservations`, and `budget`.
+- `prepare_trip_change(payload)`: prepare a private trip creation, a field/itinerary update (`action: "update"`), or an owner-only deletion (`action: "delete"`). Returns a preview and a Tabi approval URL.
+- `create_trip({ proposalId })`: create a private trip from an approved creation proposal (idempotent on retry).
+- `apply_trip_change({ proposalId })`: apply an approved update or deletion proposal (idempotent on retry; rejects if trip data or confirmed reservations changed after preview).
+
+## Research prerequisites and planning flow
+
+Research requires a client with web access. Account linking and full itinerary research need a live check in each client before claiming support there.
 
 1. Give the agent the departure location, destination and trip dates. You can leave the traveler count and group budget undecided. Confirm the group total if you start with a per-person budget.
 2. Ask for a researched itinerary. The agent checks stays, transport and attractions for those dates. It uses official venue and operator sources for hours, booking rules and closures where possible. If the main attraction is closed, choose different dates or an alternative before approving.
 3. Review the route, stops, group cost estimates and booking actions. Availability checks show their status and check time when available. If the client has no web access or the source withholds live inventory, the agent should mark affected checks unverified and give you a next action. If the known costs exceed the budget, decide what to change before approving. Unknown prices stay out of the known subtotal until checked.
 4. Open the link from `prepare_trip_change` and review the exact plan in Tabi. Approve it and tell the agent to save. The agent calls `create_trip` and returns a link to the private trip. Ask for an empty trip explicitly if you just want the dates and destination.
+
+## Replanning a trip
+
+To replan (for example, *"Find another stay and adjust the affected days"*):
+
+1. The agent reads the trip with `get_trip({ tripId, include: ["itinerary", "reservations", "budget"] })`.
+2. Confirmed reservations and unaffected days stay in place.
+3. The agent proposes only the affected days via `prepare_trip_change({ action: "update", tripId, itineraryUpdates: [...] })`, showing recalculated costs, unresolved prices, and preserved confirmed reservations.
+4. Approve the exact diff in Tabi and ask the agent to run `apply_trip_change`. If a confirmed reservation or affected activity changes before apply, Tabi rejects the stale proposal and asks for a fresh review.
 
 Open **Trip research** in **Overview** to see the approved plan and booking checks. The cost estimate is under **Budget**. The check time tells you when the agent consulted the source. Check again before booking.
 
@@ -20,4 +58,5 @@ Open **Trip research** in **Overview** to see the approved plan and booking chec
 
 - Use a development account and a trip close to a holiday. Ask for two stay links when live inventory is unavailable. Compare the research, timing, cost estimate and booking actions on the review page against the saved trip after approval.
 - Ask for a trip centered on an attraction with a known seasonal closure. The agent should cite the closure window and offer alternatives before sending an approval link.
+- Replan an existing trip with a confirmed reservation and at least one unaffected day; verify the confirmed reservation and unaffected day remain untouched and totals reflect the diff.
 - Ask the same questions from each supported client. Record the client version, whether it can research, and what it reported when live availability was unavailable.

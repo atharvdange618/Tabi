@@ -5,7 +5,6 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { Router, type ErrorRequestHandler } from "express";
 import { z } from "zod";
 import logger from "../lib/logger.ts";
-import { findDbUser } from "../middleware/auth.ts";
 import { registerTripTools, tripCreationInstructions } from "./trips.ts";
 
 const scope = "profile";
@@ -115,28 +114,6 @@ export function createMcpRouter(
       { instructions: tripCreationInstructions },
     );
     registerTripTools(server, clerkId, clientUrl);
-    server.registerTool(
-      "whoami",
-      { description: "Get the connected Tabi account ID." },
-      async () => {
-        try {
-          const user = await findDbUser(clerkId).select("_id").lean();
-          if (user) {
-            return { content: [{ type: "text", text: user._id.toString() }] };
-          }
-          return {
-            isError: true,
-            content: [{ type: "text", text: "Open Tabi first to set up your account." }],
-          };
-        } catch {
-          logger.error("Failed to resolve MCP account");
-          return {
-            isError: true,
-            content: [{ type: "text", text: "Unable to resolve the Tabi account." }],
-          };
-        }
-      },
-    );
 
     const transport = new StreamableHTTPServerTransport({ enableJsonResponse: true });
     res.on("close", () => {

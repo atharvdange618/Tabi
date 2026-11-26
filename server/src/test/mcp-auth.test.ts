@@ -2,7 +2,7 @@ import { generateKeyPairSync, sign } from "node:crypto";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Express } from "express";
-import { User } from "../models/index.ts";
+import { Trip, TripMember, User } from "../models/index.ts";
 import { TripChangeProposal } from "../models/TripChangeProposal.ts";
 
 const issuer = "https://tabi-test.clerk.accounts.dev";
@@ -48,11 +48,11 @@ beforeAll(async () => {
 
 afterAll(() => vi.unstubAllEnvs());
 
-function whoami() {
+function listTripsCall() {
   return request(app)
     .post("/mcp")
     .set("Accept", "application/json, text/event-stream")
-    .send({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "whoami" } });
+    .send({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "list_trips", arguments: {} } });
 }
 
 describe("MCP account linking", () => {
@@ -67,7 +67,7 @@ describe("MCP account linking", () => {
   });
 
   it("challenges an unauthenticated call with the discovery URL", async () => {
-    const response = await whoami().expect(401);
+    const response = await listTripsCall().expect(401);
 
     expect(response.headers["www-authenticate"]).toContain(
       `resource_metadata="https://tabi-dev.example.com${metadataPath}"`,
@@ -83,11 +83,11 @@ describe("MCP account linking", () => {
     ["session token", { sid: "session-test" }, "JWT"],
     ["machine token", {}, "mt+jwt"],
   ])("rejects a %s", async (_name, claims, type) => {
-    await whoami().set("Authorization", `Bearer ${token("user_test", claims, type)}`).expect(401);
+    await listTripsCall().set("Authorization", `Bearer ${token("user_test", claims, type)}`).expect(401);
   });
 
   it("requires the profile scope", async () => {
-    await whoami().set("Authorization", `Bearer ${token("user_test", { scope: "openid" })}`).expect(403);
+    await listTripsCall().set("Authorization", `Bearer ${token("user_test", { scope: "openid" })}`).expect(403);
   });
 
   it("keeps repeated and concurrent calls bound to the verified account", async () => {
@@ -95,20 +95,25 @@ describe("MCP account linking", () => {
       User.create({ clerkId: "user_first", email: "first@example.com", name: "First traveler" }),
       User.create({ clerkId: "user_second", email: "second@example.com", name: "Second traveler" }),
     ]);
+    const [firstTrip, secondTrip] = await Promise.all([
+      Trip.create({ title: "First trip", destination: "Goa", startDate: new Date("2027-01-10"), endDate: new Date("2027-01-12"), createdBy: first._id }),
+      Trip.create({ title: "Second trip", destination: "Pune", startDate: new Date("2027-02-10"), endDate: new Date("2027-02-12"), createdBy: second._id }),
+    ]);
+    await Promise.all([
+      TripMember.create({ tripId: firstTrip._id, userId: first._id, role: "owner", status: "active", invitedBy: first._id }),
+      TripMember.create({ tripId: secondTrip._id, userId: second._id, role: "owner", status: "active", invitedBy: second._id }),
+    ]);
     const firstToken = token(first.clerkId);
     const secondToken = token(second.clerkId);
     const call = (accessToken: string) =>
-      whoami().set("Authorization", `Bearer ${accessToken}`).expect(200);
+      listTripsCall().set("Authorization", `Bearer ${accessToken}`).expect(200);
 
     const firstCall = await call(firstToken);
     const [repeatedCall, concurrentCall] = await Promise.all([call(firstToken), call(secondToken)]);
 
-    const expected = (userId: string) => ({
-      result: { content: [{ type: "text", text: userId }] },
-    });
-    expect(firstCall.body).toMatchObject(expected(first._id.toString()));
-    expect(repeatedCall.body).toMatchObject(expected(first._id.toString()));
-    expect(concurrentCall.body).toMatchObject(expected(second._id.toString()));
+    expect(firstCall.body.result.structuredContent.trips).toMatchObject([{ tripId: firstTrip._id.toString() }]);
+    expect(repeatedCall.body.result.structuredContent.trips).toMatchObject([{ tripId: firstTrip._id.toString() }]);
+    expect(concurrentCall.body.result.structuredContent.trips).toMatchObject([{ tripId: secondTrip._id.toString() }]);
   });
 
   it("requires a session token to approve a proposal prepared with OAuth", async () => {

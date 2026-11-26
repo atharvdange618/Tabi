@@ -164,6 +164,45 @@ export default function TripChangePage() {
                 ))}
               </div>
             )}
+            {proposal.preview.confirmedReservations && proposal.preview.confirmedReservations.length > 0 && (
+              <div className="rounded-lg border border-black/15 bg-brand-cream/40 p-3">
+                <p className="font-bold">Preserved confirmed reservations</p>
+                <ul className="mt-1 list-disc pl-5">
+                  {proposal.preview.confirmedReservations.map((res) => (
+                    <li key={res.reservationId}>
+                      {res.title} ({res.type})
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {proposal.preview.estimate && (
+              <div className="rounded-lg border border-black/15 p-3">
+                <p className="font-bold">Updated cost estimate</p>
+                <p>
+                  Known total:{" "}
+                  {new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" })
+                    .format(proposal.preview.estimate.knownPaise / 100)}
+                  {" "}(
+                  {proposal.preview.estimate.deltaPaise >= 0 ? "+" : ""}
+                  {new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" })
+                    .format(proposal.preview.estimate.deltaPaise / 100)}
+                  )
+                </p>
+                {proposal.preview.estimate.shortfallPaise !== null && proposal.preview.estimate.shortfallPaise > 0 && (
+                  <p className="font-semibold text-red-700">
+                    Over budget by{" "}
+                    {new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" })
+                      .format(proposal.preview.estimate.shortfallPaise / 100)}
+                  </p>
+                )}
+                {proposal.preview.estimate.missing.length > 0 && (
+                  <p className="text-xs text-[#6B7280]">
+                    Unresolved prices: {proposal.preview.estimate.missing.map((m) => `${m.title} (${m.date})`).join(", ")}
+                  </p>
+                )}
+              </div>
+            )}
           </div>
         )}
         {proposal && proposal.preview.action === "delete" && (

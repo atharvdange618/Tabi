@@ -4,6 +4,7 @@ import {
   estimateItinerary,
   type AnyTripProposalPayload,
   type CascadeDeleteCounts,
+  type ConfirmedReservationSnapshot,
   type RemovedDayPreview,
   type ReplacedDayPreview,
   type TripDeletePreview,
@@ -12,6 +13,7 @@ import {
   type TripProposalReview,
   type TripUpdatePreview,
   type TripUpdateProposalPayload,
+  type UpdateEstimateSummary,
 } from "../../../shared/validations/mcp.ts";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../lib/errors.ts";
 import { dateKey, getDatesInRange } from "../lib/helpers.ts";
@@ -133,6 +135,64 @@ async function computeUpdatePreview(
     });
   }
 
+  const resQuery = Reservation.find({ tripId: payload.tripId, status: "confirmed" }).sort({ _id: 1 });
+  const confirmedResDocs = session ? await resQuery.session(session).lean() : await resQuery.lean();
+  const confirmedReservations: ConfirmedReservationSnapshot[] = confirmedResDocs.map((r) => ({
+    reservationId: r._id.toString(),
+    title: r.title,
+    type: r.type,
+    status: r.status,
+    datetime: r.datetime ? r.datetime.toISOString() : null,
+    updatedAt: (r.updatedAt instanceof Date ? r.updatedAt : new Date()).toISOString(),
+  }));
+
+  const budgetQuery = BudgetSettings.findOne({ tripId: payload.tripId }).select("totalBudget");
+  const budgetDoc = session ? await budgetQuery.session(session).lean() : await budgetQuery.lean();
+  const totalBudget = budgetDoc?.totalBudget ?? trip.planning?.approvedBudget ?? null;
+
+  const previousKnownPaise = activities.reduce(
+    (sum, a) => sum + (a.estimatedCost != null ? Math.round(a.estimatedCost * 100) : 0),
+    0,
+  );
+
+  const updatesByDate = new Map((payload.itineraryUpdates ?? []).map((u) => [u.date, u.stops]));
+  const missing: { title: string; date: string }[] = [];
+  const daily = [...newKeys].sort().map((date) => {
+    const updatedStops = updatesByDate.get(date);
+    if (updatedStops) {
+      let knownPaise = 0;
+      for (const stop of updatedStops) {
+        if (stop.costPaise === null) {
+          missing.push({ title: stop.title, date });
+        } else {
+          knownPaise += stop.costPaise;
+        }
+      }
+      return { date, knownPaise };
+    }
+    const existingDay = dayByDate.get(date);
+    const existingActs = existingDay ? (actsByDayId.get(existingDay._id.toString()) ?? []) : [];
+    let knownPaise = 0;
+    for (const act of existingActs) {
+      if (act.estimatedCost == null) {
+        missing.push({ title: act.title, date });
+      } else {
+        knownPaise += Math.round(act.estimatedCost * 100);
+      }
+    }
+    return { date, knownPaise };
+  });
+
+  const knownPaise = daily.reduce((sum, d) => sum + d.knownPaise, 0);
+  const estimate: UpdateEstimateSummary = {
+    daily,
+    previousKnownPaise,
+    knownPaise,
+    deltaPaise: knownPaise - previousKnownPaise,
+    missing,
+    shortfallPaise: totalBudget == null ? null : Math.max(0, knownPaise - Math.round(totalBudget * 100)),
+  };
+
   return {
     action: "update",
     tripId: payload.tripId,
@@ -143,6 +203,8 @@ async function computeUpdatePreview(
     addedDates,
     removedDays,
     replacedDays,
+    confirmedReservations,
+    estimate,
   };
 }
 
@@ -405,9 +467,10 @@ async function applyTripChangeInternal(
         current.currentEndDate !== expected.currentEndDate ||
         JSON.stringify(current.removedDays) !== JSON.stringify(expected.removedDays) ||
         JSON.stringify(current.replacedDays.map((d) => ({ date: d.date, existingActivities: d.existingActivities }))) !==
-          JSON.stringify(expected.replacedDays.map((d) => ({ date: d.date, existingActivities: d.existingActivities })))
+          JSON.stringify(expected.replacedDays.map((d) => ({ date: d.date, existingActivities: d.existingActivities }))) ||
+        JSON.stringify(current.confirmedReservations ?? []) !== JSON.stringify(expected.confirmedReservations ?? [])
       ) {
-        throw new ConflictError("Trip data changed after this proposal was prepared. Prepare a new proposal.");
+        throw new ConflictError("Trip data or confirmed reservations changed after this proposal was prepared. Prepare a new proposal.");
       }
 
       if (payload.fields) {

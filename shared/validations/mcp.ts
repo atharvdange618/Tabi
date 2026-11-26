@@ -304,6 +304,24 @@ export interface CascadeDeleteCounts {
   hasBudgetSettings: boolean;
 }
 
+export interface ConfirmedReservationSnapshot {
+  reservationId: string;
+  title: string;
+  type: string;
+  status: string;
+  datetime: string | null;
+  updatedAt: string;
+}
+
+export interface UpdateEstimateSummary {
+  daily: { date: string; knownPaise: number }[];
+  previousKnownPaise: number;
+  knownPaise: number;
+  deltaPaise: number;
+  missing: { title: string; date: string }[];
+  shortfallPaise: number | null;
+}
+
 export interface TripUpdatePreview {
   action: "update";
   tripId: string;
@@ -314,6 +332,8 @@ export interface TripUpdatePreview {
   addedDates: string[];
   removedDays: RemovedDayPreview[];
   replacedDays: ReplacedDayPreview[];
+  confirmedReservations?: ConfirmedReservationSnapshot[];
+  estimate?: UpdateEstimateSummary;
 }
 
 export interface TripDeletePreview {
