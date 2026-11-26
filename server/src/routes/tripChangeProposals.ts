@@ -8,9 +8,16 @@ import { findDbUser } from "../middleware/auth.ts";
 import { approveTripChange, getTripChange } from "../services/trip-change-proposal.service.ts";
 
 const router = Router();
-const approvalBody = z.strictObject({});
+const approvalBody = z.strictObject({
+  confirmDelete: z.literal(true).optional(),
+});
 
-async function readReview(clerkId: string | null | undefined, id: unknown, approve: boolean) {
+async function readReview(
+  clerkId: string | null | undefined,
+  id: unknown,
+  approve: boolean,
+  confirmDelete?: boolean,
+) {
   if (!clerkId) {
     throw new UnauthorizedError("Sign in to Tabi to review the proposal.");
   }
@@ -22,8 +29,9 @@ async function readReview(clerkId: string | null | undefined, id: unknown, appro
   if (!user) {
     throw new NotFoundError("Trip proposal not found");
   }
-  const review = approve ? approveTripChange : getTripChange;
-  return review(user._id.toString(), proposalId.data);
+  return approve
+    ? approveTripChange(user._id.toString(), proposalId.data, confirmDelete)
+    : getTripChange(user._id.toString(), proposalId.data);
 }
 
 router.use((_req, res, next) => {
@@ -42,10 +50,11 @@ router.post("/:id/approve", async (req, res) => {
     throw new ForbiddenError("Approve the trip proposal from Tabi.");
   }
   const { userId } = getAuth(req, { acceptsToken: "session_token" });
-  if (!approvalBody.safeParse(req.body ?? {}).success) {
+  const parsedBody = approvalBody.safeParse(req.body ?? {});
+  if (!parsedBody.success) {
     throw new ValidationError("Approval cannot change the proposal.");
   }
-  res.json({ data: await readReview(userId, req.params.id, true) });
+  res.json({ data: await readReview(userId, req.params.id, true, parsedBody.data.confirmDelete) });
 });
 
 export default router;

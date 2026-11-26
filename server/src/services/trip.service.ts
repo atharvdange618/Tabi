@@ -355,7 +355,11 @@ export async function getTripById(tripId: string, userId: string) {
  *   - Days outside the new range (and their Activities) are deleted.
  *   - Missing days inside the new range are created.
  */
-export async function updateTrip(tripId: string, payload: UpdateTripPayload) {
+export async function updateTrip(
+  tripId: string,
+  payload: UpdateTripPayload,
+  externalSession?: ClientSession,
+) {
   const trip = await Trip.findById(tripId);
   if (!trip) {
     throw new NotFoundError("Trip not found");
@@ -412,9 +416,7 @@ export async function updateTrip(tripId: string, payload: UpdateTripPayload) {
     updates.endDate = newEndDate;
   }
 
-  const session = await mongoose.startSession();
-  try {
-    await session.withTransaction(async () => {
+  const runUpdate = async (session: ClientSession) => {
       if (datesChanged) {
         const oldKeys = new Set(
           getDatesInRange(oldStartDate, oldEndDate).map(dateKey),
@@ -475,12 +477,22 @@ export async function updateTrip(tripId: string, payload: UpdateTripPayload) {
         { $set: updates },
         { returnDocument: "after", session },
       );
-    });
-  } finally {
-    void session.endSession();
+  };
+
+  if (externalSession) {
+    await runUpdate(externalSession);
+  } else {
+    const session = await mongoose.startSession();
+    try {
+      await session.withTransaction(() => runUpdate(session));
+    } finally {
+      void session.endSession();
+    }
   }
 
-  return await Trip.findById(tripId);
+  return externalSession
+    ? await Trip.findById(tripId).session(externalSession)
+    : await Trip.findById(tripId);
 }
 
 /**
@@ -489,6 +501,61 @@ export async function updateTrip(tripId: string, payload: UpdateTripPayload) {
  * Cloudinary assets are destroyed after the transaction commits; failures are
  * logged, not thrown, because the database is already the source of truth.
  */
+export async function deleteTripCascadeInSession(
+  tripId: string,
+  session: ClientSession,
+) {
+  const checklistIds = await Checklist.find({ tripId })
+    .distinct("_id")
+    .session(session);
+
+  await Promise.all([
+    TripMember.deleteMany({ tripId }).session(session),
+    PendingInvite.deleteMany({ tripId }).session(session),
+    Day.deleteMany({ tripId }).session(session),
+    Activity.deleteMany({ tripId }).session(session),
+    Comment.deleteMany({ tripId }).session(session),
+    Checklist.deleteMany({ tripId }).session(session),
+    File.deleteMany({ tripId }).session(session),
+    Reservation.deleteMany({ tripId }).session(session),
+    BudgetSettings.deleteMany({ tripId }).session(session),
+    Expense.deleteMany({ tripId }).session(session),
+    Settlement.deleteMany({ tripId }).session(session),
+    Poll.deleteMany({ tripId }).session(session),
+    Notification.deleteMany({ tripId }).session(session),
+    checklistIds.length > 0
+      ? ChecklistItem.deleteMany({
+          checklistId: { $in: checklistIds },
+        }).session(session)
+      : Promise.resolve(),
+  ]);
+
+  await Trip.findByIdAndDelete(tripId).session(session);
+}
+
+export async function destroyTripCloudinaryAssets(
+  tripId: string,
+  files: { cloudinaryId: string; resourceType: string }[],
+  coverImageUrl?: string | null,
+) {
+  const results = await Promise.allSettled([
+    ...files.map((f) =>
+      cloudinary.uploader.destroy(f.cloudinaryId, {
+        resource_type: f.resourceType,
+      }),
+    ),
+    destroyCover(coverImageUrl),
+  ]);
+  for (const r of results) {
+    if (r.status === "rejected") {
+      logger.error("Failed to delete Cloudinary asset for deleted trip", {
+        tripId,
+        err: r.reason as unknown,
+      });
+    }
+  }
+}
+
 export async function deleteTripCascade(tripId: string) {
   const trip = await Trip.findById(tripId);
   if (!trip) {
@@ -501,54 +568,12 @@ export async function deleteTripCascade(tripId: string) {
 
   const session = await mongoose.startSession();
   try {
-    await session.withTransaction(async () => {
-      const checklistIds = await Checklist.find({ tripId })
-        .distinct("_id")
-        .session(session);
-
-      await Promise.all([
-        TripMember.deleteMany({ tripId }).session(session),
-        PendingInvite.deleteMany({ tripId }).session(session),
-        Day.deleteMany({ tripId }).session(session),
-        Activity.deleteMany({ tripId }).session(session),
-        Comment.deleteMany({ tripId }).session(session),
-        Checklist.deleteMany({ tripId }).session(session),
-        File.deleteMany({ tripId }).session(session),
-        Reservation.deleteMany({ tripId }).session(session),
-        BudgetSettings.deleteMany({ tripId }).session(session),
-        Expense.deleteMany({ tripId }).session(session),
-        Settlement.deleteMany({ tripId }).session(session),
-        Poll.deleteMany({ tripId }).session(session),
-        Notification.deleteMany({ tripId }).session(session),
-        checklistIds.length > 0
-          ? ChecklistItem.deleteMany({
-              checklistId: { $in: checklistIds },
-            }).session(session)
-          : Promise.resolve(),
-      ]);
-
-      await Trip.findByIdAndDelete(tripId).session(session);
-    });
+    await session.withTransaction(() => deleteTripCascadeInSession(tripId, session));
   } finally {
     void session.endSession();
   }
 
-  const results = await Promise.allSettled([
-    ...files.map((f) =>
-      cloudinary.uploader.destroy(f.cloudinaryId, {
-        resource_type: f.resourceType,
-      }),
-    ),
-    destroyCover(trip.coverImageUrl),
-  ]);
-  for (const r of results) {
-    if (r.status === "rejected") {
-      logger.error("Failed to delete Cloudinary asset for deleted trip", {
-        tripId,
-        err: r.reason as unknown,
-      });
-    }
-  }
+  await destroyTripCloudinaryAssets(tripId, files, trip.coverImageUrl);
 }
 
 const COVER_FOLDER = "tabi/covers/";

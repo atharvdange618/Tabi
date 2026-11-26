@@ -159,13 +159,184 @@ export const tripProposalIdSchema = z.string().regex(/^[a-f0-9]{24}$/i);
 
 export type TripProposalPayload = z.infer<typeof tripProposalSchema>;
 
+function validateDayStops(
+  stops: z.infer<typeof itineraryStop>[],
+  date: string,
+  pathPrefix: (string | number)[],
+  context: z.RefinementCtx,
+) {
+  let previousEnd = "";
+  for (const [stopIndex, stop] of stops.entries()) {
+    const { startTime, endTime, travel, hours } = stop;
+    const path = [...pathPrefix, stopIndex];
+    if (Boolean(startTime) !== Boolean(endTime) || (!startTime && stop.type !== "accommodation")) {
+      context.addIssue({ code: "custom", message: "Supply start and end times for each scheduled stop.", path });
+    }
+    if ((stop.type === "transport") !== Boolean(travel)) {
+      context.addIssue({
+        code: "custom",
+        message: "Transport slots require travel details, including an explicit unknown duration when needed.",
+        path,
+      });
+    }
+    if (startTime && endTime) {
+      if (endTime <= startTime || startTime < previousEnd) {
+        context.addIssue({
+          code: "custom",
+          message: "Timed stops must have positive duration and follow one another without overlap.",
+          path,
+        });
+      }
+      if (travel?.minutes != null && travel.minutes > minutes(endTime) - minutes(startTime)) {
+        context.addIssue({ code: "custom", message: "Travel duration exceeds the time reserved for this leg.", path });
+      }
+      if (hours && (startTime < hours.opens || endTime > hours.closes || hours.closes <= hours.opens)) {
+        context.addIssue({ code: "custom", message: "This stop falls outside its known opening hours.", path });
+      }
+      previousEnd = endTime;
+    }
+    for (const check of stop.checks ?? []) {
+      if (check.status === "closed" && check.from && check.through &&
+          check.from <= date && date <= check.through) {
+        context.addIssue({
+          code: "custom",
+          message: `${stop.title} is closed from ${check.from} through ${check.through}. ${check.action} ${check.sourceUrl ?? ""}`,
+          path,
+        });
+      }
+    }
+  }
+}
+
+export const tripUpdateFieldsSchema = z.strictObject({
+  title: tripBaseSchema.shape.title.trim().min(1).optional(),
+  description: tripBaseSchema.shape.description.optional(),
+  destination: location.optional(),
+  startDate: calendarDate.optional(),
+  endDate: calendarDate.optional(),
+  travelerCount: tripBaseSchema.shape.travelerCount.unwrap().optional(),
+}).refine((fields) => Object.keys(fields).length > 0, {
+  message: "Supply at least one trip field to update.",
+});
+
+export const itineraryDayUpdateSchema = z.strictObject({
+  date: calendarDate,
+  stops: z.array(itineraryStop).max(LIMITS.ACTIVITIES_PER_DAY),
+}).superRefine((day, context) => {
+  validateDayStops(day.stops, day.date, ["stops"], context);
+});
+
+export const tripUpdateProposalSchema = z.strictObject({
+  action: z.literal("update"),
+  tripId: tripProposalIdSchema,
+  fields: tripUpdateFieldsSchema.optional(),
+  itineraryUpdates: z.array(itineraryDayUpdateSchema).min(1).max(LIMITS.TRIP_MAX_DAYS).optional(),
+}).superRefine((data, context) => {
+  if (!data.fields && !data.itineraryUpdates) {
+    context.addIssue({
+      code: "custom",
+      message: "Supply trip fields or itinerary updates to propose.",
+    });
+  }
+  if (data.fields?.startDate && data.fields?.endDate) {
+    const days = (Date.parse(data.fields.endDate) - Date.parse(data.fields.startDate)) / 86_400_000 + 1;
+    if (days < 1) {
+      context.addIssue({ code: "custom", message: "End date must be on or after the start date", path: ["fields", "endDate"] });
+    } else if (days > LIMITS.TRIP_MAX_DAYS) {
+      context.addIssue({
+        code: "custom",
+        message: `Trip duration cannot exceed ${LIMITS.TRIP_MAX_DAYS} days`,
+        path: ["fields", "endDate"],
+      });
+    }
+  }
+  if (data.itineraryUpdates) {
+    const seen = new Set<string>();
+    for (const [idx, day] of data.itineraryUpdates.entries()) {
+      if (seen.has(day.date)) {
+        context.addIssue({ code: "custom", message: "Duplicate date in itineraryUpdates.", path: ["itineraryUpdates", idx, "date"] });
+      }
+      seen.add(day.date);
+    }
+  }
+});
+
+export const tripDeleteProposalSchema = z.strictObject({
+  action: z.literal("delete"),
+  tripId: tripProposalIdSchema,
+});
+
+export const anyTripProposalSchema = z.union([
+  tripUpdateProposalSchema,
+  tripDeleteProposalSchema,
+  tripProposalSchema,
+]);
+
+export type TripUpdateProposalPayload = z.infer<typeof tripUpdateProposalSchema>;
+export type TripDeleteProposalPayload = z.infer<typeof tripDeleteProposalSchema>;
+export type AnyTripProposalPayload = z.infer<typeof anyTripProposalSchema>;
+
+export interface RemovedDayPreview {
+  date: string;
+  activities: Array<{ activityId: string; title: string; updatedAt: string }>;
+}
+
+export interface ReplacedDayPreview {
+  date: string;
+  existingActivities: Array<{ activityId: string; title: string; updatedAt: string }>;
+  newStops: z.infer<typeof itineraryStop>[];
+}
+
+export interface CascadeDeleteCounts {
+  days: number;
+  activities: number;
+  members: number;
+  pendingInvites: number;
+  reservations: number;
+  expenses: number;
+  settlements: number;
+  checklists: number;
+  checklistItems: number;
+  files: number;
+  comments: number;
+  polls: number;
+  notifications: number;
+  hasBudgetSettings: boolean;
+}
+
+export interface TripUpdatePreview {
+  action: "update";
+  tripId: string;
+  title: string;
+  currentStartDate: string;
+  currentEndDate: string;
+  fields?: z.infer<typeof tripUpdateFieldsSchema>;
+  addedDates: string[];
+  removedDays: RemovedDayPreview[];
+  replacedDays: ReplacedDayPreview[];
+}
+
+export interface TripDeletePreview {
+  action: "delete";
+  tripId: string;
+  title: string;
+  destination: string;
+  startDate: string;
+  endDate: string;
+  cascadeCounts: CascadeDeleteCounts;
+}
+
+export type TripCreatePreview = TripProposalPayload & {
+  action?: "create";
+  travelerCount: number | null;
+  totalBudget: number | null;
+  isPublic: false;
+  estimate?: ReturnType<typeof estimateItinerary>;
+};
+
 export interface TripProposalReview {
-  preview: TripProposalPayload & {
-    travelerCount: number | null;
-    totalBudget: number | null;
-    isPublic: false;
-    estimate?: ReturnType<typeof estimateItinerary>;
-  };
+  action?: "create" | "update" | "delete";
+  preview: TripCreatePreview | TripUpdatePreview | TripDeletePreview;
   status: "pending" | "approved" | "applied";
   expiresAt: string;
   tripId?: string;

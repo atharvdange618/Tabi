@@ -1,23 +1,15 @@
 import mongoose, { Schema, type InferSchemaType } from "mongoose";
-import type { TripProposalPayload } from "../../../shared/validations/mcp.ts";
-
-const payloadSchema = new Schema<TripProposalPayload>({
-  title: { type: String, required: true },
-  departureLocation: { type: String, required: true },
-  destination: { type: String, required: true },
-  startDate: { type: String, required: true },
-  endDate: { type: String, required: true },
-  travelerCount: { type: Number },
-  totalBudget: { type: Number },
-  itinerary: { type: Schema.Types.Mixed },
-}, { _id: false });
 
 const proposalSchema = new Schema({
   userId: { type: Schema.Types.ObjectId, ref: "User", required: true },
-  payload: { type: payloadSchema, required: true, immutable: true },
+  action: { type: String, enum: ["create", "update", "delete"], default: "create", required: true },
+  targetTripId: { type: Schema.Types.ObjectId, ref: "Trip" },
+  payload: { type: Schema.Types.Mixed, required: true, immutable: true },
+  previewSnapshot: { type: Schema.Types.Mixed, immutable: true },
   expiresAt: { type: Date, required: true },
   purgeAt: { type: Date },
   approvedAt: { type: Date },
+  appliedAt: { type: Date },
   tripId: { type: Schema.Types.ObjectId, ref: "Trip" },
 });
 

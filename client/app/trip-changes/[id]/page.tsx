@@ -29,8 +29,11 @@ export default function TripChangePage() {
   });
   const approval = useMutation({
     onMutate: () => queryClient.cancelQueries({ queryKey }),
-    mutationFn: async () => {
-      const response = await api.post<ApiResponse<TripProposalReview>>(`${path}/approve`, {});
+    mutationFn: async (confirmDelete?: boolean) => {
+      const response = await api.post<ApiResponse<TripProposalReview>>(
+        `${path}/approve`,
+        confirmDelete ? { confirmDelete: true } : {},
+      );
       return response.data.data;
     },
     onSuccess: (updated) => queryClient.setQueryData(queryKey, updated),
@@ -39,22 +42,28 @@ export default function TripChangePage() {
   const proposal = userId ? review.data : undefined;
   const error = review.error ?? approval.error;
   const status = isAxiosError(error) ? error.response?.status : undefined;
+  const heading =
+    proposal?.action === "delete"
+      ? "Confirm trip deletion"
+      : proposal?.action === "update"
+        ? "Review trip changes"
+        : "Review private trip";
 
   return (
     <main className="min-h-screen bg-brand-cream px-4 py-12 font-body text-[#111]">
       <section className="mx-auto max-w-lg space-y-5 rounded-xl border-2 border-brutal-border bg-white p-6 shadow-[4px_4px_0px_#1a1a1a]">
-        <h1 className="font-display text-2xl font-black">Review private trip</h1>
+        <h1 className="font-display text-2xl font-black">{heading}</h1>
         {error && (
           <p role="alert">
             {status === 409
-              ? "This proposal expired. Ask your agent to prepare a new one."
+              ? "This proposal expired or the trip changed. Ask your agent to prepare a new one."
               : status === 404
                 ? "Proposal unavailable. Check that you signed in with the account connected to your agent."
                 : "Tabi could not load or approve this proposal. Try again."}
           </p>
         )}
         {!proposal && !error && <p role="status">Loading proposal…</p>}
-        {proposal && (
+        {proposal && proposal.preview.action !== "update" && proposal.preview.action !== "delete" && (
           <>
             <h2 className="wrap-break-word font-display text-xl font-bold">{proposal.preview.title}</h2>
             <dl className="grid grid-cols-[auto_1fr] gap-x-5 gap-y-2 text-sm">
@@ -79,23 +88,138 @@ export default function TripChangePage() {
                 <ResearchedItinerary itinerary={proposal.preview.itinerary} />
               </section>
             )}
-            {proposal.status === "pending" && status !== 409 && status !== 404 && (
-              <>
-                <p className="text-sm text-[#6B7280]">
-                  Approval expires at {new Date(proposal.expiresAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", timeZoneName: "short" })}.
-                </p>
-                <Button type="button" disabled={approval.isPending} onClick={() => approval.mutate()}>
-                  {approval.isPending ? "Approving…" : "Approve private trip"}
-                </Button>
-              </>
+          </>
+        )}
+        {proposal && proposal.preview.action === "update" && (
+          <div className="space-y-4 text-sm">
+            <h2 className="wrap-break-word font-display text-xl font-bold">{proposal.preview.title}</h2>
+            {proposal.preview.fields && (
+              <dl className="grid grid-cols-[auto_1fr] gap-x-5 gap-y-2">
+                {proposal.preview.fields.title && (
+                  <>
+                    <dt className="font-bold">New title</dt>
+                    <dd className="wrap-break-word">{proposal.preview.fields.title}</dd>
+                  </>
+                )}
+                {proposal.preview.fields.destination && (
+                  <>
+                    <dt className="font-bold">New destination</dt>
+                    <dd className="wrap-break-word">{proposal.preview.fields.destination}</dd>
+                  </>
+                )}
+                {(proposal.preview.fields.startDate || proposal.preview.fields.endDate) && (
+                  <>
+                    <dt className="font-bold">New dates</dt>
+                    <dd>
+                      {formatDateRange(
+                        proposal.preview.fields.startDate ?? proposal.preview.currentStartDate,
+                        proposal.preview.fields.endDate ?? proposal.preview.currentEndDate,
+                      )}
+                    </dd>
+                  </>
+                )}
+                {proposal.preview.fields.travelerCount !== undefined && (
+                  <>
+                    <dt className="font-bold">Travelers</dt>
+                    <dd>{proposal.preview.fields.travelerCount}</dd>
+                  </>
+                )}
+              </dl>
             )}
-            {proposal.status === "approved" && (
-              <p role="status">Approved. Return to your agent to create the trip.</p>
+            {proposal.preview.removedDays.length > 0 && (
+              <div className="rounded-lg border border-red-300 bg-red-50 p-3">
+                <p className="font-bold text-red-900">Days and activities to be removed</p>
+                <ul className="mt-1 list-disc pl-5 text-red-800">
+                  {proposal.preview.removedDays.map((day) => (
+                    <li key={day.date}>
+                      {day.date}
+                      {day.activities.length > 0
+                        ? ` (${day.activities.map((a) => a.title).join(", ")})`
+                        : ""}
+                    </li>
+                  ))}
+                </ul>
+              </div>
             )}
-            {proposal.tripId && (
-              <Button asChild><Link href={`/trips/${proposal.tripId}`}>Open trip</Link></Button>
+            {proposal.preview.replacedDays.length > 0 && (
+              <div className="space-y-2">
+                <p className="font-bold">Itinerary updates</p>
+                {proposal.preview.replacedDays.map((day) => (
+                  <div key={day.date} className="rounded-lg border border-black/15 p-3">
+                    <p className="font-semibold">{day.date}</p>
+                    {day.existingActivities.length > 0 && (
+                      <p className="text-xs text-[#6B7280]">
+                        Replaces: {day.existingActivities.map((a) => a.title).join(", ")}
+                      </p>
+                    )}
+                    <ul className="mt-1 list-disc pl-5">
+                      {day.newStops.map((stop, idx) => (
+                        <li key={`${day.date}-${idx}`}>
+                          {stop.startTime ? `${stop.startTime}–${stop.endTime} ` : ""}
+                          {stop.title} ({stop.location})
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+        {proposal && proposal.preview.action === "delete" && (
+          <div className="space-y-3 rounded-lg border-2 border-red-400 bg-red-50 p-4 text-sm text-red-950">
+            <h2 className="wrap-break-word font-display text-xl font-bold">{proposal.preview.title}</h2>
+            <p>{formatDateRange(proposal.preview.startDate, proposal.preview.endDate)}</p>
+            <p className="font-semibold">This permanently deletes the trip and all associated data:</p>
+            <ul className="list-disc pl-5">
+              <li>{proposal.preview.cascadeCounts.days} days</li>
+              <li>{proposal.preview.cascadeCounts.activities} activities</li>
+              <li>{proposal.preview.cascadeCounts.reservations} reservations</li>
+              <li>{proposal.preview.cascadeCounts.expenses} expenses</li>
+              <li>{proposal.preview.cascadeCounts.members} members</li>
+              <li>{proposal.preview.cascadeCounts.files} files</li>
+            </ul>
+          </div>
+        )}
+        {proposal && proposal.status === "pending" && status !== 409 && status !== 404 && (
+          <>
+            <p className="text-sm text-[#6B7280]">
+              Approval expires at {new Date(proposal.expiresAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", timeZoneName: "short" })}.
+            </p>
+            {proposal.action === "delete" ? (
+              <Button
+                type="button"
+                variant="destructive"
+                disabled={approval.isPending}
+                onClick={() => approval.mutate(true)}
+              >
+                {approval.isPending ? "Confirming deletion…" : "Confirm delete trip"}
+              </Button>
+            ) : (
+              <Button type="button" disabled={approval.isPending} onClick={() => approval.mutate(undefined)}>
+                {approval.isPending
+                  ? "Approving…"
+                  : proposal.action === "update"
+                    ? "Approve trip changes"
+                    : "Approve private trip"}
+              </Button>
             )}
           </>
+        )}
+        {proposal && proposal.status === "approved" && (
+          <p role="status">
+            {proposal.action === "delete"
+              ? "Deletion confirmed. Return to your agent to delete the trip."
+              : proposal.action === "update"
+                ? "Approved. Return to your agent to apply the changes."
+                : "Approved. Return to your agent to create the trip."}
+          </p>
+        )}
+        {proposal && proposal.tripId && proposal.action !== "delete" && (
+          <Button asChild><Link href={`/trips/${proposal.tripId}`}>Open trip</Link></Button>
+        )}
+        {proposal && proposal.status === "applied" && proposal.action === "delete" && (
+          <p role="status">Trip deleted.</p>
         )}
       </section>
     </main>

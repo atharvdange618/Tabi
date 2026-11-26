@@ -1,13 +1,17 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { tripProposalIdSchema, tripProposalSchema } from "../../../shared/validations/mcp.ts";
+import { anyTripProposalSchema, tripProposalIdSchema } from "../../../shared/validations/mcp.ts";
 import { AppError, NotFoundError } from "../lib/errors.ts";
 import logger from "../lib/logger.ts";
 import { findDbUser } from "../middleware/auth.ts";
 import { findActiveMembership } from "../middleware/permissions.ts";
 import { Activity, BudgetSettings, Day, Reservation, Trip, TripMember } from "../models/index.ts";
 import { TripMemberStatus } from "../../../shared/types/index.ts";
-import { applyTripChange, prepareTripChange } from "../services/trip-change-proposal.service.ts";
+import {
+  applyTripChange,
+  applyTripChangeDetailed,
+  prepareTripChange,
+} from "../services/trip-change-proposal.service.ts";
 
 export const tripCreationInstructions =
   "Before preparing a trip, use the conversation to find the destination, departure location and start and end calendar dates. " +
@@ -49,8 +53,10 @@ export function registerTripTools(server: McpServer, clerkId: string, clientUrl:
   }
 
   server.registerTool("prepare_trip_change", {
-    description: "Prepare a private researched itinerary, or a requested empty trip, for approval in Tabi. Returns the itinerary, cost estimate, and approval link.",
-    inputSchema: tripProposalSchema,
+    description:
+      "Prepare a private researched itinerary, trip field/itinerary update, or trip deletion for approval in Tabi. " +
+      "Returns the preview, impact summary, and approval link.",
+    inputSchema: anyTripProposalSchema,
     annotations: { destructiveHint: false, openWorldHint: false },
   }, (payload) => run(async (userId) => {
     const { proposalId, preview, expiresAt } = await prepareTripChange(userId, payload);
@@ -67,6 +73,18 @@ export function registerTripTools(server: McpServer, clerkId: string, clientUrl:
   }, ({ proposalId }) => run(async (userId) => {
     const tripId = await applyTripChange(userId, proposalId);
     return { tripId, url: new URL(`/trips/${tripId}`, clientUrl).href };
+  }));
+
+  server.registerTool("apply_trip_change", {
+    description: "Apply an approved trip update or deletion proposal in Tabi. Retrying returns the same receipt.",
+    inputSchema: z.strictObject({ proposalId: tripProposalIdSchema }),
+    annotations: { destructiveHint: true, idempotentHint: true, openWorldHint: false },
+  }, ({ proposalId }) => run(async (userId) => {
+    const outcome = await applyTripChangeDetailed(userId, proposalId);
+    if (outcome.deleted) {
+      return { tripId: outcome.tripId, deleted: true };
+    }
+    return { tripId: outcome.tripId, url: new URL(`/trips/${outcome.tripId}`, clientUrl).href };
   }));
 
   // ── list_trips ────────────────────────────────────────────────────────────
