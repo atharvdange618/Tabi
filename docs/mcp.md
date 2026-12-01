@@ -15,12 +15,19 @@ codex mcp login tabi
 
 Sign in to Tabi with the same account when reviewing a proposal. The [account-linking spike](superpowers/plans/2026-11-25-tabi-mcp-auth-spike.md) records the OAuth PKCE, opaque-token, and revocation checks.
 
-### Claude Code and OpenCode (setup & pilot checklist)
+### OpenCode (verified)
 
-- **Claude Code**: `claude mcp add --transport http tabi http://localhost:8000/mcp` (authenticate via `/mcp`).
-- **OpenCode**: add `tabi` as a remote MCP server pointing to `http://localhost:8000/mcp` in `opencode.json` ([OpenCode MCP docs](https://opencode.ai/docs/mcp-servers/)).
+Verified with OpenCode `2.4.3`:
 
-Both clients require a live smoke check (consent, Goa create, past-trip read, update/delete on a test trip, unavailable-inventory handling, and opening returned trip links) before claiming full support.
+1. Add `tabi` as a remote MCP server pointing to `http://localhost:8000/mcp` in `opencode.json` ([OpenCode MCP docs](https://opencode.ai/docs/mcp-servers/)).
+2. Run `opencode mcp auth tabi` and approve the consent page in the browser.
+3. `opencode mcp list` should show `tabi connected`.
+
+The pilot passed consent, trip reads and search, an approved itinerary update, a trip creation that showed the over-budget warning, opening the returned trip link, and an owner deletion with the cascade preview. Retrying an applied change returned the same trip instead of writing twice.
+
+### Claude Code (unverified)
+
+`claude mcp add --transport http tabi http://localhost:8000/mcp`, then `claude mcp login tabi` from an interactive terminal. Not piloted yet. The login command exits when stdin is not a terminal, so run it from a real shell.
 
 ### Account revocation
 
