@@ -1,3 +1,4 @@
+import { createHash, type Hash } from "node:crypto";
 import mongoose, { type ClientSession } from "mongoose";
 import { LIMITS } from "../../../shared/constants.ts";
 import {
@@ -52,6 +53,28 @@ function isUpdatePayload(payload: AnyTripProposalPayload): payload is TripUpdate
 
 function isDeletePayload(payload: AnyTripProposalPayload): payload is TripDeleteProposalPayload {
   return "action" in payload && payload.action === "delete";
+}
+
+function withSession<T>(query: mongoose.Query<T, unknown>, session?: ClientSession): mongoose.Query<T, unknown> {
+  return session ? query.session(session) : query;
+}
+
+interface RevisionRow {
+  _id: unknown;
+  updatedAt?: Date | null;
+}
+
+async function addRevisionDigest(
+  hash: Hash,
+  label: string,
+  load: () => Promise<RevisionRow[]>,
+): Promise<void> {
+  const rows = await load();
+  hash.update(`${label}:${rows.length}`);
+  for (const row of rows) {
+    hash.update(`|${String(row._id)}@${row.updatedAt?.getTime() ?? 0}`);
+  }
+  hash.update("\n");
 }
 
 async function computeUpdatePreview(
@@ -210,7 +233,7 @@ async function computeUpdatePreview(
 }
 
 async function computeCascadeCounts(tripId: string, session?: ClientSession): Promise<CascadeDeleteCounts> {
-  const s = <T,>(q: mongoose.Query<T, unknown>) => (session ? q.session(session) : q);
+  const s = <T,>(q: mongoose.Query<T, unknown>) => withSession(q, session);
   const checklistIds = await s(Checklist.find({ tripId }).distinct("_id"));
   const [
     days,
@@ -262,6 +285,43 @@ async function computeCascadeCounts(tripId: string, session?: ClientSession): Pr
   };
 }
 
+async function computeDeleteFingerprint(tripId: string, session?: ClientSession): Promise<string> {
+  const hash = createHash("sha256");
+  const tripQuery = withSession(Trip.findById(tripId).select("_id updatedAt"), session);
+  const trip = await tripQuery.lean();
+  if (!trip) {
+    throw new NotFoundError("Trip not found");
+  }
+  await addRevisionDigest(hash, "trip", () => Promise.resolve([trip]));
+
+  const checklistIds = await withSession(Checklist.find({ tripId }).distinct("_id"), session);
+  const revisions: [string, () => Promise<RevisionRow[]>][] = [
+    ["members", () => withSession(TripMember.find({ tripId }).select("_id updatedAt").sort({ _id: 1 }), session).lean()],
+    ["pendingInvites", () => withSession(PendingInvite.find({ tripId }).select("_id updatedAt").sort({ _id: 1 }), session).lean()],
+    ["days", () => withSession(Day.find({ tripId }).select("_id updatedAt").sort({ _id: 1 }), session).lean()],
+    ["activities", () => withSession(Activity.find({ tripId }).select("_id updatedAt").sort({ _id: 1 }), session).lean()],
+    ["comments", () => withSession(Comment.find({ tripId }).select("_id updatedAt").sort({ _id: 1 }), session).lean()],
+    ["checklists", () => withSession(Checklist.find({ tripId }).select("_id updatedAt").sort({ _id: 1 }), session).lean()],
+    ["checklistItems", () =>
+      checklistIds.length > 0
+        ? withSession(ChecklistItem.find({ checklistId: { $in: checklistIds } }).select("_id updatedAt").sort({ _id: 1 }), session).lean()
+        : Promise.resolve([])],
+    ["files", () => withSession(File.find({ tripId }).select("_id updatedAt").sort({ _id: 1 }), session).lean()],
+    ["reservations", () => withSession(Reservation.find({ tripId }).select("_id updatedAt").sort({ _id: 1 }), session).lean()],
+    ["budgetSettings", () => withSession(BudgetSettings.find({ tripId }).select("_id updatedAt").sort({ _id: 1 }), session).lean()],
+    ["expenses", () => withSession(Expense.find({ tripId }).select("_id updatedAt").sort({ _id: 1 }), session).lean()],
+    ["settlements", () => withSession(Settlement.find({ tripId }).select("_id updatedAt").sort({ _id: 1 }), session).lean()],
+    ["polls", () => withSession(Poll.find({ tripId }).select("_id updatedAt").sort({ _id: 1 }), session).lean()],
+    ["notifications", () => withSession(Notification.find({ tripId }).select("_id updatedAt").sort({ _id: 1 }), session).lean()],
+  ];
+  for (const [label, load] of revisions) {
+    // Sequential on purpose: every read shares the same transaction session.
+    // eslint-disable-next-line no-await-in-loop
+    await addRevisionDigest(hash, label, load);
+  }
+  return hash.digest("hex");
+}
+
 async function computeDeletePreview(
   userId: string,
   tripId: string,
@@ -280,6 +340,7 @@ async function computeDeletePreview(
   }
 
   const cascadeCounts = await computeCascadeCounts(tripId, session);
+  const fingerprint = await computeDeleteFingerprint(tripId, session);
   return {
     action: "delete",
     tripId,
@@ -288,6 +349,7 @@ async function computeDeletePreview(
     startDate: dateKey(trip.startDate),
     endDate: dateKey(trip.endDate),
     cascadeCounts,
+    fingerprint,
   };
 }
 
@@ -571,6 +633,7 @@ async function applyTripChangeInternal(
         current.title !== expected.title ||
         current.startDate !== expected.startDate ||
         current.endDate !== expected.endDate ||
+        current.fingerprint !== expected.fingerprint ||
         JSON.stringify(current.cascadeCounts) !== JSON.stringify(expected.cascadeCounts)
       ) {
         throw new ConflictError("Trip data changed after this proposal was prepared. Prepare a new proposal.");

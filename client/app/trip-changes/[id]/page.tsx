@@ -101,6 +101,12 @@ export default function TripChangePage() {
                     <dd className="wrap-break-word">{proposal.preview.fields.title}</dd>
                   </>
                 )}
+                {proposal.preview.fields.description && (
+                  <>
+                    <dt className="font-bold">New description</dt>
+                    <dd className="whitespace-pre-wrap wrap-break-word">{proposal.preview.fields.description}</dd>
+                  </>
+                )}
                 {proposal.preview.fields.destination && (
                   <>
                     <dt className="font-bold">New destination</dt>
@@ -142,26 +148,22 @@ export default function TripChangePage() {
               </div>
             )}
             {proposal.preview.replacedDays.length > 0 && (
-              <div className="space-y-2">
+              <div className="space-y-3">
                 <p className="font-bold">Itinerary updates</p>
-                {proposal.preview.replacedDays.map((day) => (
-                  <div key={day.date} className="rounded-lg border border-black/15 p-3">
-                    <p className="font-semibold">{day.date}</p>
-                    {day.existingActivities.length > 0 && (
-                      <p className="text-xs text-[#6B7280]">
-                        Replaces: {day.existingActivities.map((a) => a.title).join(", ")}
-                      </p>
-                    )}
-                    <ul className="mt-1 list-disc pl-5">
-                      {day.newStops.map((stop, idx) => (
-                        <li key={`${day.date}-${idx}`}>
-                          {stop.startTime ? `${stop.startTime}–${stop.endTime} ` : ""}
-                          {stop.title} ({stop.location})
+                {proposal.preview.replacedDays.some((day) => day.existingActivities.length > 0) && (
+                  <ul className="list-disc pl-5 text-xs text-[#6B7280]">
+                    {proposal.preview.replacedDays.map((day) =>
+                      day.existingActivities.length > 0 ? (
+                        <li key={day.date}>
+                          {day.date}: replaces {day.existingActivities.map((a) => a.title).join(", ")}
                         </li>
-                      ))}
-                    </ul>
-                  </div>
-                ))}
+                      ) : null,
+                    )}
+                  </ul>
+                )}
+                <ResearchedItinerary
+                  itinerary={proposal.preview.replacedDays.map(({ date, newStops }) => ({ date, stops: newStops }))}
+                />
               </div>
             )}
             {proposal.preview.confirmedReservations && proposal.preview.confirmedReservations.length > 0 && (

@@ -77,6 +77,53 @@ describe("trip approval page", () => {
     expect(page).not.toContain("Approve private trip");
   });
 
+  it("shows the new description and every replacement stop detail before approval", () => {
+    const update: TripProposalReview = {
+      action: "update",
+      status: "pending",
+      expiresAt: proposal.expiresAt,
+      preview: {
+        action: "update",
+        tripId: "507f1f77bcf86cd799439011",
+        title: "Goa trip",
+        currentStartDate: "2027-01-10",
+        currentEndDate: "2027-01-12",
+        fields: { description: "Slow trip, no early starts." },
+        addedDates: [],
+        removedDays: [],
+        replacedDays: [{
+          date: "2027-01-10",
+          existingActivities: [{ activityId: "a1", title: "Old walk", updatedAt: "2026-11-25T10:00:00.000Z" }],
+          newStops: [{
+            title: "Panaji stay",
+            type: "accommodation" as const,
+            location: "Panaji",
+            startTime: "14:00",
+            endTime: "15:00",
+            costPaise: 250000,
+            notes: "Check-in after 2pm.",
+            travel: { mode: "taxi", minutes: 30, leg: "local" as const },
+            checks: [{
+              label: "Check rooms",
+              status: "unverified" as const,
+              action: "Call the hotel before buying tickets.",
+            }],
+          }],
+        }],
+      },
+    };
+    mocks.useQuery.mockReturnValue({ data: update });
+    const page = renderToStaticMarkup(<TripChangePage />);
+
+    expect(page).toContain("Slow trip, no early starts.");
+    expect(page).toContain("Old walk");
+    expect(page).toContain("Check-in after 2pm.");
+    expect(page).toContain("Estimated ₹2,500.00");
+    expect(page).toContain("30 min travel estimate");
+    expect(page).toContain("Call the hotel before buying tickets.");
+    expect(page.indexOf("Check-in after 2pm.")).toBeLessThan(page.indexOf("Approve trip changes"));
+  });
+
   it("renders the destructive confirmation with a black label", () => {
     const deletion: TripProposalReview = {
       action: "delete",
@@ -94,6 +141,7 @@ describe("trip approval page", () => {
           expenses: 0, settlements: 0, checklists: 0, checklistItems: 0, files: 0,
           comments: 0, polls: 0, notifications: 0, hasBudgetSettings: false,
         },
+        fingerprint: "test-fingerprint",
       },
     };
     mocks.useQuery.mockReturnValue({ data: deletion });

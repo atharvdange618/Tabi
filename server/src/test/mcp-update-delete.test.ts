@@ -5,7 +5,7 @@ import type { Types } from "mongoose";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { Activity, Day, Reservation, Trip, TripMember, User } from "../models/index.ts";
+import { Activity, Day, File, Reservation, Trip, TripMember, User } from "../models/index.ts";
 import { TripChangeProposal } from "../models/TripChangeProposal.ts";
 
 vi.mock("@clerk/express", () => ({
@@ -309,6 +309,17 @@ describe("MCP trip updates and deletion", () => {
       title: "Beach Resort",
       status: "confirmed",
     });
+    const seededFile = await File.create({
+      tripId: trip._id,
+      uploadedBy: owner._id,
+      filename: "packing-list",
+      originalName: "packing-list.pdf",
+      mimeType: "application/pdf",
+      sizeBytes: 1024,
+      cloudinaryId: "seeded-file",
+      cloudinaryUrl: "https://res.cloudinary.com/demo/seeded-file.pdf",
+      resourceType: "raw",
+    });
 
     // Editor and viewer cannot propose delete
     expect(await call("prepare_trip_change", { action: "delete", tripId: trip._id.toString() }, "editor")).toMatchObject({ isError: true });
@@ -342,6 +353,25 @@ describe("MCP trip updates and deletion", () => {
 
     // Distinct destructive approval succeeds
     await approve(proposalId, "owner", { confirmDelete: true }).expect(200);
+    expect((await preview(proposalId)).body.data.preview.fingerprint).toMatch(/^[0-9a-f]{64}$/);
+
+    // Replacing a file keeps the count but changes its identity, so the fingerprint must reject apply
+    await File.deleteOne({ _id: seededFile._id });
+    await File.create({
+      tripId: trip._id,
+      uploadedBy: owner._id,
+      filename: "replacement",
+      originalName: "replacement.pdf",
+      mimeType: "application/pdf",
+      sizeBytes: 2048,
+      cloudinaryId: "replacement-file",
+      cloudinaryUrl: "https://res.cloudinary.com/demo/replacement-file.pdf",
+      resourceType: "raw",
+    });
+    const replacedApply = await call("apply_trip_change", { proposalId });
+    expect(replacedApply.isError).toBe(true);
+    expect(replacedApply.content[0]).toMatchObject({ type: "text", text: expect.stringContaining("changed") });
+    await File.deleteMany({ tripId: trip._id });
 
     // If a new reservation is added after preview, cascade impact changed -> reject apply
     const extraRes = await Reservation.create({
@@ -369,13 +399,20 @@ describe("MCP trip updates and deletion", () => {
     expect(await call("apply_trip_change", { proposalId: proposalId2 })).toMatchObject({ isError: true });
     await TripMember.updateOne({ tripId: trip._id, userId: owner._id }, { status: "active" });
 
+    // Restoring membership advanced the fingerprint, so the cancelled proposal stays stale
+    expect(await call("apply_trip_change", { proposalId: proposalId2 })).toMatchObject({ isError: true });
+
     // Confirmed owner deletion succeeds and cascades
-    const deleted = await call("apply_trip_change", { proposalId: proposalId2 });
+    const prepared3 = await call("prepare_trip_change", { action: "delete", tripId: trip._id.toString() });
+    const { proposalId: proposalId3 } = z.object({ proposalId: z.string() }).parse(prepared3.structuredContent);
+    await approve(proposalId3, "owner", { confirmDelete: true }).expect(200);
+
+    const deleted = await call("apply_trip_change", { proposalId: proposalId3 });
     expect(deleted.isError).toBeFalsy();
     expect(deleted.structuredContent).toMatchObject({ deleted: true, tripId: trip._id.toString() });
 
     // Retrying returns the same receipt idempotently
-    const retried = await call("apply_trip_change", { proposalId: proposalId2 });
+    const retried = await call("apply_trip_change", { proposalId: proposalId3 });
     expect(retried.structuredContent).toEqual(deleted.structuredContent);
 
     // Trip and child records are gone, and trip disappears from My Trips

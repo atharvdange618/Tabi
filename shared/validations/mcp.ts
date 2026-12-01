@@ -344,6 +344,11 @@ export interface TripDeletePreview {
   startDate: string;
   endDate: string;
   cascadeCounts: CascadeDeleteCounts;
+  /**
+   * Digest of the record ids and updatedAt values the cascade covers.
+   * A replaced record changes it even when the counts stay the same.
+   */
+  fingerprint: string;
 }
 
 export type TripCreatePreview = TripProposalPayload & {
