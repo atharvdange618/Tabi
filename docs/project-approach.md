@@ -104,7 +104,7 @@ The flow splits intent from execution:
 
 Applying is idempotent. A retried call returns the same trip or receipt instead of writing twice. The proposal keeps `payload` and `previewSnapshot` immutable so the approval cannot drift from what the agent intended.
 
-The route is limited to development until a production HTTPS resource URL and Clerk production OAuth consent are verified. Shipping the endpoint without that check would let a production Clerk key through a path that was only tested against development tokens.
+The route is enabled per environment with `MCP_ENABLED` and a canonical `MCP_RESOURCE_URL`, and the keys are checked against the instance that issued them. Shipping it without that check would let a production key through a path only exercised with development tokens.
 
 ---
 

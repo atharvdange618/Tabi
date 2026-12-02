@@ -62,7 +62,7 @@ A structured log for all bookings flights, hotels, car rentals, restaurants. Eac
 
 ### Trip Research with an Agent
 
-Tabi runs an MCP server at `/mcp`, currently enabled in development only. A compatible client signs in with the traveler's Tabi account and gets five tools: `list_trips`, `get_trip`, `prepare_trip_change`, `create_trip`, and `apply_trip_change`.
+Tabi runs an MCP server at `/mcp`, enabled with `MCP_ENABLED=true`. A compatible client signs in with the traveler's Tabi account and gets five tools: `list_trips`, `get_trip`, `prepare_trip_change`, `create_trip`, and `apply_trip_change`.
 
 Research is a proposal, not a write. The agent sends the route, stops, stay and transport links, booking checks, and a group cost estimate. Tabi renders that preview on a signed-in approval page. On approval, the agent can apply it. Applying re-reads the trip: if the budget estimate, an untouched day, or a confirmed reservation changed after approval, Tabi rejects the stale proposal and asks for a fresh one.
 

@@ -30,10 +30,15 @@ export function createMcpRouter(
     throw new Error("MCP_RESOURCE_URL must be a canonical HTTPS /mcp URL or an HTTP localhost /mcp URL");
   }
 
-  const key = /^pk_test_([A-Za-z0-9+/=]+)$/.exec(publishableKey);
-  const host = Buffer.from(key?.[1] ?? "", "base64").toString("utf8");
-  if (!/^[a-z0-9.-]+\$$/.test(host) || !secretKey.startsWith("sk_test_")) {
-    throw new Error("MCP requires Clerk development keys");
+  const key = /^pk_(test|live)_([A-Za-z0-9+/=]+)$/.exec(publishableKey);
+  const keyKind = key?.[1];
+  const host = Buffer.from(key?.[2] ?? "", "base64").toString("utf8");
+  if (
+    !keyKind ||
+    !/^[a-z0-9.-]+\$$/.test(host) ||
+    !secretKey.startsWith(`sk_${keyKind}_`)
+  ) {
+    throw new Error("MCP requires keys from one Clerk instance");
   }
   const issuer = `https://${host.slice(0, -1)}`;
   const jwtIssuer = z.object({ iss: z.literal(issuer) });
@@ -110,7 +115,7 @@ export function createMcpRouter(
 
     const clerkId = auth.userId;
     const server = new McpServer(
-      { name: "tabi-dev", version: "0.1.0" },
+      { name: "tabi", version: "0.1.0" },
       { instructions: tripCreationInstructions },
     );
     registerTripTools(server, clerkId, clientUrl);

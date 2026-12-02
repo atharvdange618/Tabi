@@ -167,7 +167,7 @@ sequenceDiagram
 | 10 | `requireRole(roles)` | Route | Restricts to specific roles (owner, editor) |
 | 11 | `validate(schema)` | Route | Zod validation on `req.body` |
 
-The health route and the dev-only MCP router are mounted before `clerkAuth`. `/mcp` authenticates itself with a Clerk OAuth token and audience check; it does not use session auth. The webhook route is mounted before `express.json()` because Svix verifies the raw body.
+The health route and the MCP router are mounted before `clerkAuth`. `/mcp` authenticates itself with a Clerk OAuth token and audience check; it does not use session auth. The webhook route is mounted before `express.json()` because Svix verifies the raw body.
 
 Middleware 1-6 runs on every request. Middleware 7-11 is applied per route as needed.
 
@@ -225,11 +225,11 @@ MCP requests do not pass through `requireAuthentication` or `requireMembership`.
 
 1. Rejects a request whose `Origin` does not match the MCP resource.
 2. Authenticates the bearer token with `clerkClient.authenticateRequest`, accepting only `oauth_token`, with the MCP URL as audience and no clock skew.
-3. Checks the token issuer or opaque-token prefix against the Clerk development instance.
+3. Checks the token issuer or opaque-token prefix against the Clerk instance that issued the keys.
 4. Requires the `profile` scope.
 5. Serves `POST /mcp` only, with a fresh `McpServer` and a streamable HTTP transport per request.
 
-The route is mounted only when `NODE_ENV !== "production"` and `MCP_ENABLED === "true"`. The router also refuses production Clerk keys and non-loopback HTTP URLs, so the current gate is deliberate until the production HTTPS resource URL exists.
+The route is mounted whenever `MCP_ENABLED === "true"`. `MCP_RESOURCE_URL` is then required, must be a canonical `.../mcp` URL (HTTPS, or HTTP on loopback), and the publishable and secret keys must come from one Clerk instance. The issuer is decoded from the publishable key, so the same code serves development and production without a branch.
 
 ### File Upload Flow
 
@@ -382,7 +382,7 @@ graph LR
 
 The client rewrites `/api/:path*` to the Express server through `API_URL`. nginx terminates TLS and routes the public hostname. PM2 runs `dist/server/index.js` with `--env-file-if-exists=.env` from `server/`, restarts on memory pressure, and writes rotated logs under `logs/`. `compose.yaml` is the local stack only: it builds both apps and runs Mongo as a replica set, with file sync into the containers.
 
-MCP is not exposed in production yet. The route stays behind `MCP_ENABLED` and the non-production check until the HTTPS resource URL and Clerk production OAuth consent are verified.
+MCP is enabled per environment with `MCP_ENABLED` and a canonical `MCP_RESOURCE_URL`, and that exact URL has to be registered as an MCP server in Clerk. nginx routes `/mcp` and `/.well-known/oauth-protected-resource/` straight to the Express port, because the Next rewrite only covers `/api`.
 
 ### Environment Variable Separation
 
@@ -560,6 +560,6 @@ Deletion has the strictest rules: owner only, and the approval page shows the ex
 | `create_trip` | Apply | Applies an approved create proposal |
 | `apply_trip_change` | Apply | Applies an approved update or delete proposal |
 
-The acting user comes from the OAuth token, never from a tool argument. Tool inputs are strict Zod objects; unknown fields are rejected. The server name in the MCP handshake is `tabi-dev` while the route is development-only.
+The acting user comes from the OAuth token, never from a tool argument. Tool inputs are strict Zod objects; unknown fields are rejected. The server name in the MCP handshake is `tabi`.
 
 Setup, revocation, and the research workflow live in [`docs/mcp.md`](mcp.md).

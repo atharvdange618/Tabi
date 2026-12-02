@@ -31,6 +31,14 @@ export const envSchema = z.object({
 
   RESEND_API_KEY: z.string().optional(),
   LOG_LEVEL: z.string().optional(),
+}).superRefine((value, ctx) => {
+  if (value.MCP_ENABLED === "true" && !value.MCP_RESOURCE_URL) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["MCP_RESOURCE_URL"],
+      message: "MCP_RESOURCE_URL is required when MCP_ENABLED is true",
+    });
+  }
 });
 
 type EnvSchema = z.infer<typeof envSchema>;

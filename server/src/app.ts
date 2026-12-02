@@ -30,7 +30,7 @@ app.get("/api/v1/health", (_req, res) => {
   res.json({ status: "ok", timestamp: new Date().toISOString() });
 });
 
-if (env.NODE_ENV !== "production" && env.MCP_ENABLED === "true") {
+if (env.MCP_ENABLED === "true") {
   app.use(
     createMcpRouter(
       env.MCP_RESOURCE_URL,

@@ -4,7 +4,7 @@
 
 For local development, run the Tabi client and server against the Clerk development instance and a dev database. Register the exact MCP resource URL in Clerk. Set `MCP_ENABLED=true` and `MCP_RESOURCE_URL=http://localhost:8000/mcp` for the local server.
 
-The route is mounted only when `NODE_ENV !== "production"`. The production HTTPS resource URL is not configured yet, so the setup below is the only verified path. See [`architecture.md`](architecture.md#mcp-server) for the request path and [`database-design.md`](database-design.md#17-trip-change-proposals) for the proposal state.
+Set `MCP_ENABLED=true` and `MCP_RESOURCE_URL` to the exact endpoint you registered in Clerk. It must be a canonical `.../mcp` URL: HTTPS for a hosted server, or HTTP on loopback for local development. The publishable and secret keys must come from the same Clerk instance as the registered URL. See [`architecture.md`](architecture.md#mcp-server) for the request path and [`database-design.md`](database-design.md#17-trip-change-proposals) for the proposal state.
 
 ## Supported clients and setup
 

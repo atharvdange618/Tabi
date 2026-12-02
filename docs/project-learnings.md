@@ -86,7 +86,7 @@ The lesson: when an agent acts for a person, the approval has to cover the exact
 
 **Real-time updates with WebSockets.** The current architecture is request-response plus 10-second polling. Multiple users editing the same trip see each other's changes on the next fetch or after a mutation invalidates the query cache. A small WebSocket or SSE channel would make collaboration feel immediate. This was deferred due to time, not complexity.
 
-**A production MCP resource URL.** The MCP route is dev-only until a canonical HTTPS `/mcp` URL and Clerk production OAuth consent are verified. The code already rejects production keys and non-loopback HTTP URLs, so this is a configuration and testing task, not a redesign.
+**A Claude Code pilot.** Codex CLI is the only client tested end to end. Claude Code and other CIMD clients should be piloted before the production MCP URL is announced, because discovery and consent differ by client.
 
 **Rate limiting on the invite and MCP routes.** The invite endpoint sends emails and creates records; MCP tool calls can trigger expensive research. Neither has rate limiting beyond Clerk's token checks. `express-rate-limit` on those routes would prevent abuse.
 
