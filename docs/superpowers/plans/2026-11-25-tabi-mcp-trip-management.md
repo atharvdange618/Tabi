@@ -34,10 +34,10 @@ These are timeboxes. If Clerk or the SDK blocks the spike, record the specific f
 
 **Files** — `server/src/app.ts`, `server/.env.example`, new `server/src/mcp/router.ts` and `server/src/test/mcp-auth.test.ts`.
 
-- [ ] Verify approved Clerk OAuth setup using the canonical HTTPS MCP URL, protected resource metadata, client registration and a browser PKCE round trip. Confirm the installed `@clerk/express` version exposes the needed verifier. If the MCP TypeScript SDK is needed, ask to add it because it provides the transport and protocol support that the repo currently lacks.
-- [ ] Add an authenticated dev probe, `whoami()`, that returns the resolved Tabi test account ID. Wire it behind a dev or staging MCP enable switch. Proposed vars are `MCP_ENABLED` to control rollout and `MCP_RESOURCE_URL` to bind access tokens to the published URL. List placeholders in `server/.env.example` if introduced. Check existing client URL config before adding a variable for trip links.
-- [ ] Verify HTTP discovery through the dev proxy. Test the missing-token challenge, rejected expired or wrong-audience tokens, and valid tokens from two distinct Tabi accounts. Check that session, machine and other token types are rejected on the MCP route. Keep REST session auth wired as it is. Start with Clerk’s documented OAuth support and record any client-specific registration or scope differences found in testing.
-- [ ] Verify the real consent flow in Codex CLI. Call the probe after consent, revoke the grant and confirm the next protected request fails or requires reauthorization. Check that access tokens and private tool payloads stay out of logs. Remove the dev probe before pilot release.
+- [x] Verify approved Clerk OAuth setup using the canonical HTTPS MCP URL, protected resource metadata, client registration and a browser PKCE round trip. Confirm the installed `@clerk/express` version exposes the needed verifier. If the MCP TypeScript SDK is needed, ask to add it because it provides the transport and protocol support that the repo currently lacks.
+- [x] Add an authenticated dev probe, `whoami()`, that returns the resolved Tabi test account ID. Wire it behind a dev or staging MCP enable switch. Proposed vars are `MCP_ENABLED` to control rollout and `MCP_RESOURCE_URL` to bind access tokens to the published URL. List placeholders in `server/.env.example` if introduced. Check existing client URL config before adding a variable for trip links.
+- [x] Verify HTTP discovery through the dev proxy. Test the missing-token challenge, rejected expired or wrong-audience tokens, and valid tokens from two distinct Tabi accounts. Check that session, machine and other token types are rejected on the MCP route. Keep REST session auth wired as it is. Start with Clerk’s documented OAuth support and record any client-specific registration or scope differences found in testing.
+- [x] Verify the real consent flow in Codex CLI. Call the probe after consent, revoke the grant and confirm the next protected request fails or requires reauthorization. Check that access tokens and private tool payloads stay out of logs. Remove the dev probe before pilot release.
 
 Primary references — [Clerk Express MCP guide](https://clerk.com/docs/expressjs/guides/ai/mcp/build-mcp-server), [MCP authorization](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization), [Codex MCP](https://developers.openai.com/codex/mcp).
 
@@ -98,6 +98,8 @@ Primary references — [Clerk Express MCP guide](https://clerk.com/docs/expressj
 - [x] For deletion, show the exact trip name, date range, and the child data the existing cascade removes. Use a distinct destructive approval action in Tabi for the owner. Test editor and viewer denial, revoked membership, expired proposals, changed cascade impact, and a retried deletion. Verify a confirmed owner deletion uses the existing cascade and the trip disappears from My Trips.
 
 **Status, December 1, 2026**: Tasks 3 to 5 and both replanning items in Task 6 are implemented and covered by the MCP suites in PR #3 (52 tests). Task 1 stays open for the production HTTPS resource URL. The remaining work is the live client pilot in Task 6.
+
+**Status, December 2, 2026**: The PR #3 review findings are addressed. The full update preview and the delete fingerprint are in `de01613`; the four P2 findings (cost recheck on apply, research prune on a date-only shrink, sequential reads and writes on one transaction session, and the `current` date bound in `list_trips`) now have tests. Task 1's first four items are ticked above; the production HTTPS resource URL stays open.
 
 ## Task 6 — Replan and run the client pilot
 
