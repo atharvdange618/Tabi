@@ -560,6 +560,6 @@ Deletion has the strictest rules: owner only, and the approval page shows the ex
 | `create_trip` | Apply | Applies an approved create proposal |
 | `apply_trip_change` | Apply | Applies an approved update or delete proposal |
 
-The acting user comes from the OAuth token, never from a tool argument. Tool inputs are strict Zod objects; unknown fields are rejected. The server name in the MCP handshake is `tabi`.
+The acting user comes from the OAuth token, never from a tool argument. Tool inputs are strict Zod objects; unknown fields are rejected. The server name in the MCP handshake is `tabi`. The hosted endpoint is `https://tabi.atharvdange.com/mcp`, registered as an MCP server in the production Clerk instance.
 
 Setup, revocation, and the research workflow live in [`docs/mcp.md`](mcp.md).

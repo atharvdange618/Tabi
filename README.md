@@ -55,6 +55,17 @@ It works on a phone too, which matters when you're the one standing at the airpo
   <img src="docs/screenshots/mobile-checklists.png" alt="Tabi checklists on a phone" width="300" />
 </p>
 
+### Plan it with an agent
+
+Tabi runs an MCP server, so Codex or OpenCode can research a trip, price it, and prepare the itinerary. The agent cannot write on its own: it prepares a change, you approve the exact preview in Tabi, then it applies it. If the trip or a confirmed reservation changed after you approved, the apply is refused and you review again.
+
+```sh
+codex mcp add tabi --url https://tabi.atharvdange.com/mcp
+codex mcp login tabi
+```
+
+Other clients and the production setup are in [`docs/mcp.md`](docs/mcp.md).
+
 ### The right people can change the right things
 
 Every trip member is an owner, an editor or a viewer. The server checks the role on every request, so hiding a button in the UI is never the only thing standing between a viewer and your itinerary.
@@ -72,15 +83,31 @@ Ownership transfer is a request, not a switch. The person receiving it has to ac
 
 ## How it's built
 
-```
-Next.js 16 client  ──REST + Clerk JWT──▶  Express 5 API  ──Mongoose──▶  MongoDB
-  TanStack Query                            Clerk middleware
-  Zustand                                   role guards
-  React Hook Form                           Zod validation
-         └──────────── shared/ Zod schemas ────────────┘
+```mermaid
+graph LR
+    subgraph Client
+        A[Next.js 16<br/>TanStack Query · Zustand<br/>React Hook Form]
+    end
+
+    subgraph Shared
+        S[shared/<br/>Zod schemas]
+    end
+
+    subgraph Server
+        B[Express 5 API<br/>Clerk middleware<br/>role guards · Zod validation]
+    end
+
+    subgraph Database
+        C[(MongoDB)]
+    end
+
+    A -- "REST + Clerk JWT" --> B
+    A -. "same schemas" .-> S
+    B -. "same schemas" .-> S
+    B -- "Mongoose" --> C
 ```
 
-The client and the API are separate apps in one pnpm workspace, with a `shared/` package between them. In production both run on one Hostinger machine under one domain. The browser only ever calls `/api` on that domain, and a Next.js rewrite forwards it to the server on the same machine. Clerk handles sign-in, Cloudinary stores files, and Resend sends invite emails.
+The client and the API are separate apps in one pnpm workspace, with a `shared/` package between them. In production both run on one Hostinger machine under one domain. The browser only ever calls `/api` on that domain, and a Next.js rewrite forwards it to the server on the same machine. Codex and OpenCode reach the same API through an MCP endpoint at `/mcp`, which nginx routes straight to the server. Clerk handles sign-in, Cloudinary stores files, and Resend sends invite emails.
 
 The two hardest problems in the codebase:
 
@@ -156,5 +183,9 @@ pnpm --filter client lint
 MIT. See [LICENSE](LICENSE).
 
 <div align="center">
-  <p>Built by <a href="https://x.com/atharvdangedev">Atharv Dange</a>, for the trips my friends and I keep planning.</p>
+
+<p>Built by <a href="https://x.com/atharvdangedev">Atharv Dange</a>, for the trips my friends and I keep planning.</p>
+
+<p><a href="https://x.com/atharvdangedev">X (@atharvdangedev)</a> · <a href="https://github.com/atharvdange618">GitHub</a></p>
+
 </div>

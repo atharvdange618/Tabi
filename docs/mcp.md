@@ -2,28 +2,30 @@
 
 > Last updated: 2026-12-02.
 
-For local development, run the Tabi client and server against the Clerk development instance and a dev database. Register the exact MCP resource URL in Clerk. Set `MCP_ENABLED=true` and `MCP_RESOURCE_URL=http://localhost:8000/mcp` for the local server.
+The hosted server is live at `https://tabi.atharvdange.com/mcp`. Nothing to install: add that URL in your client and sign in with your Tabi account.
 
-Set `MCP_ENABLED=true` and `MCP_RESOURCE_URL` to the exact endpoint you registered in Clerk. It must be a canonical `.../mcp` URL: HTTPS for a hosted server, or HTTP on loopback for local development. The publishable and secret keys must come from the same Clerk instance as the registered URL. See [`architecture.md`](architecture.md#mcp-server) for the request path and [`database-design.md`](database-design.md#17-trip-change-proposals) for the proposal state.
+To run your own instance, set `MCP_ENABLED=true` and `MCP_RESOURCE_URL` to the exact endpoint you registered in Clerk. It must be a canonical `.../mcp` URL: HTTPS for a hosted server, or HTTP on loopback for local development. The publishable and secret keys must come from the same Clerk instance as the registered URL. The issuer is decoded from the publishable key, so a test pair and a live pair take the same code path. See [`architecture.md`](architecture.md#mcp-server) for the request path and [`database-design.md`](database-design.md#17-trip-change-proposals) for the proposal state.
+
+On the VPS, nginx sends `POST /mcp` and `/.well-known/oauth-protected-resource/` straight to the Express port. The Next rewrite only covers `/api`, so both locations have to exist in the live vhost or the requests never reach the server.
 
 ## Supported clients and setup
 
 ### Codex CLI (verified)
 
-Verified with Codex CLI `0.171.0-alpha.13.2` (Clerk Express `2.1.70`, MCP SDK `1.32.0`):
+Verified against the hosted server with Codex CLI (Clerk Express `2.1.70`, MCP SDK `1.32.0`):
 
 ```sh
-codex mcp add tabi --url http://localhost:8000/mcp
+codex mcp add tabi --url https://tabi.atharvdange.com/mcp
 codex mcp login tabi
 ```
 
-Sign in to Tabi with the same account when reviewing a proposal. The OAuth PKCE, opaque-token and revocation checks were verified with Codex CLI during the MCP work.
+For a local instance use `http://localhost:8000/mcp` in both commands. Sign in to Tabi with the same account when reviewing a proposal. The OAuth PKCE, opaque-token and revocation checks were verified with Codex CLI during the MCP work.
 
 ### OpenCode (verified)
 
-Verified with OpenCode `2.4.3`:
+Verified with OpenCode `2.4.3` against a local instance. The hosted URL uses the same discovery and consent flow:
 
-1. Add `tabi` as a remote MCP server pointing to `http://localhost:8000/mcp` in `opencode.json` ([OpenCode MCP docs](https://opencode.ai/docs/mcp-servers/)).
+1. Add `tabi` as a remote MCP server pointing to `https://tabi.atharvdange.com/mcp` in `opencode.json` ([OpenCode MCP docs](https://opencode.ai/docs/mcp-servers/)). Use `http://localhost:8000/mcp` for a local instance.
 2. Run `opencode mcp auth tabi` and approve the consent page in the browser.
 3. `opencode mcp list` should show `tabi connected`.
 
@@ -31,7 +33,7 @@ The pilot passed consent, trip reads and search, an approved itinerary update, a
 
 ### Claude Code (unverified)
 
-`claude mcp add --transport http tabi http://localhost:8000/mcp`, then `claude mcp login tabi` from an interactive terminal. Not piloted yet. The login command exits when stdin is not a terminal, so run it from a real shell.
+`claude mcp add --transport http tabi https://tabi.atharvdange.com/mcp`, then `claude mcp login tabi` from an interactive terminal. Use `http://localhost:8000/mcp` for a local instance. Not piloted yet. The login command exits when stdin is not a terminal, so run it from a real shell.
 
 ### Account revocation
 

@@ -78,7 +78,7 @@ Collection names are Mongoose defaults: the model name lowercased and pluralized
 | ----------------- | ---------------------- | ------------------------------------------------------ |
 | **Client**        | Hostinger KVM2         | Next.js frontend, same domain as the API               |
 | **API Server**    | Hostinger KVM2         | Express process managed by PM2 (`ecosystem.config.cjs`) |
-| **Reverse proxy** | nginx                  | TLS, HTTP/2, one domain for the client and `/api`      |
+| **Reverse proxy** | nginx                  | TLS, HTTP/2, one domain for the client, `/api` and `/mcp` |
 | **Database**      | MongoDB Atlas          | Managed M0 cluster in production                       |
 | **Local stack**   | Docker Compose         | Mongo replica set, server and client with watch sync   |
 | **Auth**          | Clerk                  | Sessions, OAuth for MCP, user webhooks                 |
