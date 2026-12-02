@@ -445,20 +445,29 @@ export async function updateTrip(
             .distinct("_id")
             .session(session);
 
-          await Promise.all([
-            Day.deleteMany({ tripId, date: { $in: removedDates } }).session(
-              session,
-            ),
-            Activity.deleteMany({ _id: { $in: activityIds } }).session(session),
-            Comment.deleteMany({
-              tripId,
-              targetId: { $in: [...dayIds, ...activityIds] },
-            }).session(session),
-            Expense.updateMany(
-              { tripId, activityId: { $in: activityIds } },
-              { $set: { activityId: null } },
-            ).session(session),
-          ]);
+          await Day.deleteMany({ tripId, date: { $in: removedDates } }).session(
+            session,
+          );
+          await Activity.deleteMany({ _id: { $in: activityIds } }).session(
+            session,
+          );
+          await Comment.deleteMany({
+            tripId,
+            targetId: { $in: [...dayIds, ...activityIds] },
+          }).session(session);
+          await Expense.updateMany(
+            { tripId, activityId: { $in: activityIds } },
+            { $set: { activityId: null } },
+          ).session(session);
+          if (trip.planning?.itinerary?.length) {
+            // Keep Trip Research in step with the calendar when a date-only
+            // shrink drops days without an itineraryUpdates payload.
+            await Trip.updateOne(
+              { _id: tripId },
+              { $pull: { "planning.itinerary": { date: { $in: removedKeys } } } },
+              { session },
+            );
+          }
         }
 
         if (addedKeys.length > 0) {
@@ -509,26 +518,26 @@ export async function deleteTripCascadeInSession(
     .distinct("_id")
     .session(session);
 
-  await Promise.all([
-    TripMember.deleteMany({ tripId }).session(session),
-    PendingInvite.deleteMany({ tripId }).session(session),
-    Day.deleteMany({ tripId }).session(session),
-    Activity.deleteMany({ tripId }).session(session),
-    Comment.deleteMany({ tripId }).session(session),
-    Checklist.deleteMany({ tripId }).session(session),
-    File.deleteMany({ tripId }).session(session),
-    Reservation.deleteMany({ tripId }).session(session),
-    BudgetSettings.deleteMany({ tripId }).session(session),
-    Expense.deleteMany({ tripId }).session(session),
-    Settlement.deleteMany({ tripId }).session(session),
-    Poll.deleteMany({ tripId }).session(session),
-    Notification.deleteMany({ tripId }).session(session),
-    checklistIds.length > 0
-      ? ChecklistItem.deleteMany({
-          checklistId: { $in: checklistIds },
-        }).session(session)
-      : Promise.resolve(),
-  ]);
+  // Sequential on purpose: every write shares the same transaction session, and
+  // MongoDB does not support parallel operations on one session.
+  await TripMember.deleteMany({ tripId }).session(session);
+  await PendingInvite.deleteMany({ tripId }).session(session);
+  await Day.deleteMany({ tripId }).session(session);
+  await Activity.deleteMany({ tripId }).session(session);
+  await Comment.deleteMany({ tripId }).session(session);
+  await Checklist.deleteMany({ tripId }).session(session);
+  await File.deleteMany({ tripId }).session(session);
+  await Reservation.deleteMany({ tripId }).session(session);
+  await BudgetSettings.deleteMany({ tripId }).session(session);
+  await Expense.deleteMany({ tripId }).session(session);
+  await Settlement.deleteMany({ tripId }).session(session);
+  await Poll.deleteMany({ tripId }).session(session);
+  await Notification.deleteMany({ tripId }).session(session);
+  if (checklistIds.length > 0) {
+    await ChecklistItem.deleteMany({
+      checklistId: { $in: checklistIds },
+    }).session(session);
+  }
 
   await Trip.findByIdAndDelete(tripId).session(session);
 }

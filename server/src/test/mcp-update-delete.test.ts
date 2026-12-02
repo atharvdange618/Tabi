@@ -5,7 +5,7 @@ import type { Types } from "mongoose";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { Activity, Day, File, Reservation, Trip, TripMember, User } from "../models/index.ts";
+import { Activity, BudgetSettings, Day, File, Reservation, Trip, TripMember, User } from "../models/index.ts";
 import { TripChangeProposal } from "../models/TripChangeProposal.ts";
 
 vi.mock("@clerk/express", () => ({
@@ -127,6 +127,17 @@ describe("MCP trip updates and deletion", () => {
       location: "Panaji",
       position: 1024,
     });
+    await Trip.updateOne({ _id: trip._id }, {
+      $set: {
+        planning: {
+          departureLocation: "Pune",
+          itinerary: [
+            { date: "2027-06-01", stops: [{ title: "Day 1 Arrival", costPaise: 0, activityId: kept._id.toString() }] },
+            { date: "2027-06-03", stops: [{ title: "Day 3 Beach", costPaise: 4500, activityId: doomed._id.toString() }] },
+          ],
+        },
+      },
+    });
 
     const prepared = await call("prepare_trip_change", {
       action: "update",
@@ -167,6 +178,8 @@ describe("MCP trip updates and deletion", () => {
     expect(await Day.countDocuments({ tripId: trip._id })).toBe(2);
     expect(await Activity.findById(doomed._id)).toBeNull();
     expect(await Activity.findById(kept._id)).not.toBeNull();
+    const prunedTrip = await Trip.findById(trip._id).lean();
+    expect(prunedTrip?.planning?.itinerary?.map(({ date }) => date)).toEqual(["2027-06-01"]);
   });
 
   it("denies trip field edits to editors and viewers, while allowing editors to update itinerary", async () => {
@@ -284,6 +297,62 @@ describe("MCP trip updates and deletion", () => {
 
     // Original REST edit must remain untouched
     expect((await Activity.findById(act._id))?.title).toBe("Edited via REST");
+  });
+
+  it("rejects apply when the approved cost summary changes after approval", async () => {
+    const owner = await dbUser("owner");
+    const { trip, days } = await seedTripWithDays(owner._id);
+    const untouched = await Activity.create({
+      tripId: trip._id,
+      dayId: days[2]!._id,
+      createdBy: owner._id,
+      title: "Untouched stop",
+      type: "activity",
+      location: "Palolem",
+      position: 1024,
+      estimatedCost: 10,
+    });
+    await BudgetSettings.create({ tripId: trip._id, totalBudget: 20 });
+
+    const payload = {
+      action: "update",
+      tripId: trip._id.toString(),
+      itineraryUpdates: [{
+        date: "2027-06-02",
+        stops: [{
+          title: "Museum",
+          type: "activity",
+          location: "Old Goa",
+          startTime: "10:00",
+          endTime: "11:00",
+          costPaise: 500,
+        }],
+      }],
+    };
+
+    const prepared = await call("prepare_trip_change", payload);
+    const { proposalId } = z.object({ proposalId: z.string() }).parse(prepared.structuredContent);
+    await approve(proposalId).expect(200);
+
+    // Lowering the budget after approval changes the approved shortfall.
+    await BudgetSettings.updateOne({ tripId: trip._id }, { $set: { totalBudget: 10 } });
+    const budgetApply = await call("apply_trip_change", { proposalId });
+    expect(budgetApply.isError).toBe(true);
+    expect(budgetApply.content[0]).toMatchObject({ type: "text", text: expect.stringContaining("changed") });
+
+    // Raising an untouched day's cost changes the approved totals as well.
+    await BudgetSettings.updateOne({ tripId: trip._id }, { $set: { totalBudget: 20 } });
+    await Activity.updateOne({ _id: untouched._id }, { $set: { estimatedCost: 40 } });
+    const costApply = await call("apply_trip_change", { proposalId });
+    expect(costApply.isError).toBe(true);
+    expect(costApply.content[0]).toMatchObject({ type: "text", text: expect.stringContaining("changed") });
+
+    // A fresh proposal sees the new costs and applies.
+    const fresh = await call("prepare_trip_change", payload);
+    const { proposalId: freshId } = z.object({ proposalId: z.string() }).parse(fresh.structuredContent);
+    await approve(freshId).expect(200);
+    const applied = await call("apply_trip_change", { proposalId: freshId });
+    expect(applied.isError).toBeFalsy();
   });
 
   it("handles owner-only trip deletion with distinct destructive approval, cascade preview, stale-impact check, and idempotent retry", async () => {

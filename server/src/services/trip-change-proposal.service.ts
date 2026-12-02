@@ -235,37 +235,24 @@ async function computeUpdatePreview(
 async function computeCascadeCounts(tripId: string, session?: ClientSession): Promise<CascadeDeleteCounts> {
   const s = <T,>(q: mongoose.Query<T, unknown>) => withSession(q, session);
   const checklistIds = await s(Checklist.find({ tripId }).distinct("_id"));
-  const [
-    days,
-    activities,
-    members,
-    pendingInvites,
-    reservations,
-    expenses,
-    settlements,
-    checklists,
-    checklistItems,
-    files,
-    comments,
-    polls,
-    notifications,
-    budget,
-  ] = await Promise.all([
-    s(Day.countDocuments({ tripId })),
-    s(Activity.countDocuments({ tripId })),
-    s(TripMember.countDocuments({ tripId })),
-    s(PendingInvite.countDocuments({ tripId })),
-    s(Reservation.countDocuments({ tripId })),
-    s(Expense.countDocuments({ tripId })),
-    s(Settlement.countDocuments({ tripId })),
-    s(Checklist.countDocuments({ tripId })),
-    checklistIds.length > 0 ? s(ChecklistItem.countDocuments({ checklistId: { $in: checklistIds } })) : 0,
-    s(File.countDocuments({ tripId })),
-    s(Comment.countDocuments({ tripId })),
-    s(Poll.countDocuments({ tripId })),
-    s(Notification.countDocuments({ tripId })),
-    s(BudgetSettings.findOne({ tripId }).select("_id")).lean(),
-  ]);
+  // Sequential on purpose: every read shares the same transaction session, and
+  // MongoDB does not support parallel operations on one session.
+  const days = await s(Day.countDocuments({ tripId }));
+  const activities = await s(Activity.countDocuments({ tripId }));
+  const members = await s(TripMember.countDocuments({ tripId }));
+  const pendingInvites = await s(PendingInvite.countDocuments({ tripId }));
+  const reservations = await s(Reservation.countDocuments({ tripId }));
+  const expenses = await s(Expense.countDocuments({ tripId }));
+  const settlements = await s(Settlement.countDocuments({ tripId }));
+  const checklists = await s(Checklist.countDocuments({ tripId }));
+  const checklistItems = checklistIds.length > 0
+    ? await s(ChecklistItem.countDocuments({ checklistId: { $in: checklistIds } }))
+    : 0;
+  const files = await s(File.countDocuments({ tripId }));
+  const comments = await s(Comment.countDocuments({ tripId }));
+  const polls = await s(Poll.countDocuments({ tripId }));
+  const notifications = await s(Notification.countDocuments({ tripId }));
+  const budget = await s(BudgetSettings.findOne({ tripId }).select("_id")).lean();
 
   return {
     days,
@@ -531,9 +518,10 @@ async function applyTripChangeInternal(
         JSON.stringify(current.removedDays) !== JSON.stringify(expected.removedDays) ||
         JSON.stringify(current.replacedDays.map((d) => ({ date: d.date, existingActivities: d.existingActivities }))) !==
           JSON.stringify(expected.replacedDays.map((d) => ({ date: d.date, existingActivities: d.existingActivities }))) ||
-        JSON.stringify(current.confirmedReservations ?? []) !== JSON.stringify(expected.confirmedReservations ?? [])
+        JSON.stringify(current.confirmedReservations ?? []) !== JSON.stringify(expected.confirmedReservations ?? []) ||
+        JSON.stringify(current.estimate ?? null) !== JSON.stringify(expected.estimate ?? null)
       ) {
-        throw new ConflictError("Trip data or confirmed reservations changed after this proposal was prepared. Prepare a new proposal.");
+        throw new ConflictError("Trip data, costs or confirmed reservations changed after this proposal was prepared. Prepare a new proposal.");
       }
 
       if (payload.fields) {
@@ -594,11 +582,10 @@ async function applyTripChangeInternal(
           .distinct("_id")
           .session(session);
         if (existingIds.length > 0) {
-          await Promise.all([
-            Activity.deleteMany({ _id: { $in: existingIds } }).session(session),
-            Comment.deleteMany({ tripId: tripObjId, targetId: { $in: existingIds } }).session(session),
-            Expense.updateMany({ tripId: tripObjId, activityId: { $in: existingIds } }, { $set: { activityId: null } }).session(session),
-          ]);
+          // Sequential on purpose: every write shares the same transaction session.
+          await Activity.deleteMany({ _id: { $in: existingIds } }).session(session);
+          await Comment.deleteMany({ tripId: tripObjId, targetId: { $in: existingIds } }).session(session);
+          await Expense.updateMany({ tripId: tripObjId, activityId: { $in: existingIds } }, { $set: { activityId: null } }).session(session);
         }
         if (newActivities.length > 0) {
           await Activity.insertMany(newActivities, { session });
