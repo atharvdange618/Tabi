@@ -9,6 +9,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
+import { formatDisplayTime } from "@/lib/helpers";
 
 interface TimePickerProps {
   value?: string;
@@ -23,8 +24,8 @@ export function TimePicker({
   className,
   disabled,
 }: TimePickerProps) {
-  const match = value?.match(/(\d{2}):(\d{2})\s(AM|PM)/);
-  const [hour, setHour] = React.useState<string>(match ? match[1] : "");
+  const match = formatDisplayTime(value).match(/^(\d{1,2}):(\d{2}) (AM|PM)$/);
+  const [hour, setHour] = React.useState<string>(match ? match[1].padStart(2, "0") : "");
   const [minute, setMinute] = React.useState<string>(match ? match[2] : "");
   const [period, setPeriod] = React.useState<string>(match ? match[3] : "AM");
 
@@ -58,6 +59,10 @@ export function TimePicker({
   const minutes = Array.from({ length: 12 }, (_, i) =>
     String(i * 5).padStart(2, "0"),
   );
+  if (minute && !minutes.includes(minute)) {
+    minutes.push(minute);
+    minutes.sort();
+  }
 
   return (
     <div className={cn("flex items-center gap-2", className)}>

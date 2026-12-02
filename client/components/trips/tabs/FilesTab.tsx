@@ -106,14 +106,14 @@ export function FilesTab({
                   <div className="w-10 h-10 bg-brand-peach border-2 border-[#1A1A1A] rounded-lg flex items-center justify-center">
                     <FileText size={18} />
                   </div>
-                  <Badge className="text-[10px] font-bold bg-[#e5e7eb] text-[#6B7280] border border-[#1A1A1A] px-1.5 py-0.5">
+                  <Badge className="text-xs font-bold bg-[#e5e7eb] text-[#6B7280] border border-[#1A1A1A] px-1.5 py-0.5">
                     {fileTypeLabel(file.originalName)}
                   </Badge>
                 </div>
                 <p className="font-semibold text-sm truncate mb-1">
                   {file.originalName}
                 </p>
-                <p className="text-[11px] text-[#9CA3AF] font-medium">
+                <p className="text-xs text-[#4B5563] font-medium">
                   {formatFileSize(file.sizeBytes)} ·{" "}
                   {toInitials(
                     typeof file.uploadedBy === "object"
@@ -133,10 +133,10 @@ export function FilesTab({
             <div className="w-10 h-10 rounded-full border-2 border-dashed border-[#9CA3AF] group-hover:border-[#1A1A1A] flex items-center justify-center transition-colors">
               <Plus
                 size={16}
-                className="text-[#9CA3AF] group-hover:text-[#111]"
+                className="text-[#4B5563] group-hover:text-[#111]"
               />
             </div>
-            <p className="text-xs font-semibold text-[#9CA3AF] group-hover:text-[#6B7280]">
+            <p className="text-xs font-semibold text-[#4B5563] group-hover:text-[#6B7280]">
               Upload a file
             </p>
           </button>

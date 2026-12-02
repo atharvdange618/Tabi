@@ -55,6 +55,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
+import { parseTripDate } from "@/lib/helpers";
 import {
   activityColor,
   formatDisplayTime,
@@ -140,7 +141,7 @@ function SortableActivityCard({
           <button
             {...attributes}
             {...listeners}
-            className="text-[#d1d5db] group-hover:text-[#9CA3AF] shrink-0 mt-1 cursor-grab transition-colors touch-none"
+            className="text-[#d1d5db] group-hover:text-[#4B5563] shrink-0 mt-1 cursor-grab transition-colors touch-none"
           >
             <GripVertical size={14} />
           </button>
@@ -152,24 +153,24 @@ function SortableActivityCard({
           )}
         />
         <div className="flex-1 min-w-0">
-          <div className="flex items-start justify-between gap-2">
-            <p className="font-display font-semibold text-sm text-[#111] leading-snug">
+          <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+            <p className="min-w-0 wrap-break-word font-display text-lg font-semibold leading-snug text-[#111]">
               {activity.title}
             </p>
-            <span className="shrink-0 capitalize text-[10px] font-bold px-1.5 py-0.5 rounded-full border border-[#1A1A1A]/20 text-[#6B7280] bg-[#f3f4f6] flex items-center gap-1">
-              <Tag size={9} />
+            <span className="flex shrink-0 items-center gap-1 rounded-full border border-[#1A1A1A]/20 bg-[#f3f4f6] px-2 py-0.5 text-xs font-semibold text-[#4B5563] capitalize">
+              <Tag size={12} />
               {activity.type}
             </span>
           </div>
           {activity.notes && (
-            <p className="text-[11px] text-[#6B7280] font-medium mt-0.5 leading-snug">
+            <p className="mt-1 max-w-prose wrap-break-word text-sm leading-relaxed text-[#374151]">
               {activity.notes}
             </p>
           )}
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1.5">
+          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[#4B5563]">
             {activity.startTime && (
-              <span className="flex items-center gap-1 text-[10px] font-mono text-[#9CA3AF]">
-                <Clock size={10} />
+              <span className="flex items-center gap-1 text-xs tabular-nums">
+                <Clock size={13} />
                 {formatDisplayTime(activity.startTime)}
                 {activity.endTime && (
                   <>
@@ -180,19 +181,19 @@ function SortableActivityCard({
               </span>
             )}
             {activity.startTime && activity.endTime && (
-              <span className="text-[10px] text-[#9CA3AF] font-medium bg-[#f3f4f6] px-1.5 py-0.5 rounded-full">
+              <span className="rounded-full bg-[#f3f4f6] px-2 py-0.5 text-xs font-medium">
                 {computeDuration(activity.startTime, activity.endTime)}
               </span>
             )}
             {activity.location && (
-              <span className="flex items-center gap-1 text-[10px] text-[#6B7280] font-medium">
-                <MapPin size={10} />
-                {activity.location}
+              <span className="flex min-w-0 items-center gap-1 text-xs font-medium">
+                <MapPin size={13} className="shrink-0" />
+                <span className="wrap-break-word">{activity.location}</span>
               </span>
             )}
             {activity.estimatedCost != null && activity.estimatedCost > 0 && (
-              <span className="flex items-center gap-0.5 text-[10px] text-[#6B7280] font-medium">
-                <IndianRupee size={10} />
+              <span className="flex items-center gap-0.5 text-xs font-medium tabular-nums">
+                <IndianRupee size={13} />
                 {activity.estimatedCost.toLocaleString("en-IN")}
               </span>
             )}
@@ -330,7 +331,7 @@ function DayCard({
 
   const formattedDate = (() => {
     try {
-      return format(new Date(day.date), "MMM d, EEE");
+      return format(parseTripDate(day.date, true), "MMM d, EEE");
     } catch {
       return day.date;
     }
@@ -339,15 +340,15 @@ function DayCard({
   return (
     <>
       <div className="bg-white border-2 border-[#1A1A1A] shadow-[4px_4px_0px_#1A1A1A] rounded-xl overflow-hidden">
-        <div className="flex items-center justify-between px-5 py-3 border-b-2 border-[#1A1A1A] bg-brand-cream">
-          <div className="flex items-center gap-3">
+        <div className="flex items-center justify-between gap-2 border-b-2 border-[#1A1A1A] bg-brand-cream px-4 py-3 sm:px-5">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span className="font-display font-black text-sm uppercase tracking-wide">
               Day {dayIndex + 1}
             </span>
             <span className="text-xs font-medium text-[#6B7280]">
               {formattedDate}
             </span>
-            <span className="text-[11px] font-semibold text-[#9CA3AF] bg-white border border-[#e5e7eb] px-2 py-0.5 rounded-full">
+            <span className="text-xs font-semibold text-[#4B5563] bg-white border border-[#e5e7eb] px-2 py-0.5 rounded-full">
               {activities.length} activities
             </span>
           </div>
@@ -401,7 +402,7 @@ function DayCard({
           {canEdit && (
             <button
               onClick={openAdd}
-              className="w-full py-2.5 border-2 border-dashed border-[#d1d5db] rounded-lg text-xs font-semibold text-[#9CA3AF] hover:border-[#1A1A1A] hover:text-[#6B7280] hover:bg-brand-cream transition-all duration-150 flex items-center justify-center gap-1.5"
+              className="w-full py-2.5 border-2 border-dashed border-[#d1d5db] rounded-lg text-xs font-semibold text-[#4B5563] hover:border-[#1A1A1A] hover:text-[#6B7280] hover:bg-brand-cream transition-all duration-150 flex items-center justify-center gap-1.5"
             >
               <Plus size={12} />
               Add activity
@@ -658,7 +659,7 @@ export function ItineraryTab({
   if (!days.length) {
     return (
       <div className="flex flex-col items-center justify-center py-20 text-center">
-        <p className="font-display font-black text-xl uppercase text-[#9CA3AF]">
+        <p className="font-display font-black text-xl uppercase text-[#4B5563]">
           No days yet
         </p>
         <p className="text-sm text-[#6B7280] mt-1">

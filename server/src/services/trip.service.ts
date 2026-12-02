@@ -1,4 +1,4 @@
-import mongoose, { type HydratedDocument } from "mongoose";
+import mongoose, { type ClientSession } from "mongoose";
 import streamifier from "streamifier";
 import {
   Trip,
@@ -16,6 +16,7 @@ import {
   Settlement,
   Poll,
   Notification,
+  User,
 } from "../models/index.ts";
 import {
   ForbiddenError,
@@ -27,110 +28,148 @@ import { LIMITS } from "../../../shared/constants.ts";
 import {
   TripMemberRole,
   TripMemberStatus,
+  type Trip as SharedTrip,
 } from "../../../shared/types/index.ts";
 import type {
   CreateTripPayload,
   UpdateTripPayload,
 } from "../../../shared/validations/index.ts";
+import type { TripProposalPayload } from "../../../shared/validations/mcp.ts";
+import type { ActivityDocument } from "../models/Activity.ts";
 import { dateKey, getDatesInRange } from "../lib/helpers.ts";
 import cloudinary from "../lib/cloudinary.ts";
 import logger from "../lib/logger.ts";
-
-type TripDoc = HydratedDocument<
-  typeof Trip extends mongoose.Model<infer T> ? T : never
->;
 
 /**
  * Create a new trip, seed it with an owner TripMember, and auto-generate
  * one Day document per calendar day in [startDate, endDate].
  */
-export async function createTrip(userId: string, payload: CreateTripPayload) {
+export async function createTrip(
+  userId: string,
+  payload: CreateTripPayload,
+  options?: {
+    session: ClientSession;
+    planning: NonNullable<SharedTrip["planning"]>;
+    itinerary?: TripProposalPayload["itinerary"];
+  },
+) {
   const startDate = new Date(payload.startDate);
   const endDate = new Date(payload.endDate);
-
-  // Count by owner role, not createdBy, so the quota follows ownership transfers.
-  const ownedTrips = await TripMember.countDocuments({
-    userId: new mongoose.Types.ObjectId(userId),
-    role: TripMemberRole.OWNER,
-  });
-  if (ownedTrips >= LIMITS.TRIPS_PER_USER) {
-    throw new LimitExceededError(
-      `You can own at most ${LIMITS.TRIPS_PER_USER} trips (${ownedTrips}/${LIMITS.TRIPS_PER_USER})`,
-    );
-  }
 
   if (endDate < startDate) {
     throw new ValidationError("endDate must be on or after startDate");
   }
 
-  const session = await mongoose.startSession();
-  try {
-    let trip: TripDoc | undefined;
-    await session.withTransaction(async () => {
-      const [created] = await Trip.create(
-        [
-          {
-            title: payload.title,
-            description: payload.description ?? "",
-            destination: payload.destination ?? "",
-            startDate,
-            endDate,
-            travelerCount: payload.travelerCount ?? 1,
-            isPublic: payload.isPublic ?? false,
-            tags: payload.tags ?? [],
-            createdBy: new mongoose.Types.ObjectId(userId),
-          },
-        ],
-        { session },
+  async function persist(session: ClientSession) {
+    const ownerId = new mongoose.Types.ObjectId(userId);
+    // Concurrent creations for one owner must retry before counting their trips.
+    const owner = await User.updateOne(
+      { _id: ownerId },
+      { $inc: { tripCreationVersion: 1 } },
+      { session, timestamps: false },
+    );
+    if (owner.matchedCount === 0) {
+      throw new NotFoundError("Trip owner not found");
+    }
+    const ownedTrips = await TripMember.countDocuments({
+      userId: ownerId,
+      role: TripMemberRole.OWNER,
+    }).session(session);
+    if (ownedTrips >= LIMITS.TRIPS_PER_USER) {
+      throw new LimitExceededError(
+        `You can own at most ${LIMITS.TRIPS_PER_USER} trips (${ownedTrips}/${LIMITS.TRIPS_PER_USER})`,
       );
+    }
+    const [created] = await Trip.create(
+      [
+        {
+          title: payload.title,
+          description: payload.description ?? "",
+          destination: payload.destination ?? "",
+          startDate,
+          endDate,
+          travelerCount: payload.travelerCount ?? 1,
+          planning: options?.planning,
+          isPublic: payload.isPublic ?? false,
+          tags: payload.tags ?? [],
+          createdBy: ownerId,
+        },
+      ],
+      { session },
+    );
 
-      if (!created) {
-        throw new Error("Failed to create trip document");
+    if (!created) {
+      throw new Error("Failed to create trip document");
+    }
+    await TripMember.create(
+      [
+        {
+          tripId: created._id,
+          userId: ownerId,
+          role: TripMemberRole.OWNER,
+          status: TripMemberStatus.ACTIVE,
+          invitedBy: ownerId,
+          joinedAt: new Date(),
+        },
+      ],
+      { session },
+    );
+
+    const dates = getDatesInRange(startDate, endDate);
+    if (dates.length > 0) {
+      const days = await Day.insertMany(
+        dates.map((date) => ({ tripId: created._id, date })),
+        { ordered: false, session },
+      );
+      if (options?.itinerary) {
+        const daysByDate = new Map(days.map((day) => [dateKey(day.date), day._id]));
+        const activities: Pick<ActivityDocument,
+          "_id" | "tripId" | "dayId" | "createdBy" | "title" | "type" | "startTime" |
+          "endTime" | "location" | "notes" | "position" | "estimatedCost"
+        >[] = [];
+        const itinerary = options.itinerary.map(({ date, stops }) => {
+          const dayId = daysByDate.get(date);
+          if (!dayId) {
+            throw new ValidationError("Itinerary day is outside the trip dates.");
+          }
+          return {
+            date,
+            stops: stops.map((stop, position) => {
+              const activityId = new mongoose.Types.ObjectId();
+              const { title, type, startTime, endTime, location, notes, costPaise } = stop;
+              activities.push({
+                _id: activityId,
+                tripId: created._id,
+                dayId,
+                createdBy: ownerId,
+                title, type, startTime, endTime, location, notes: notes ?? "",
+                position: (position + 1) * 1024,
+                estimatedCost: costPaise === null ? undefined : costPaise / 100,
+              });
+              return { ...stop, activityId: activityId.toString() };
+            }),
+          };
+        });
+        await Activity.insertMany(activities, { session });
+        created.planning = { ...options.planning, itinerary, approvedBudget: payload.initialBudget };
+        await created.save({ session });
       }
-      trip = created;
+    }
 
-      await TripMember.create(
+    if (payload.initialBudget !== undefined) {
+      await BudgetSettings.create(
         [
           {
             tripId: created._id,
-            userId: new mongoose.Types.ObjectId(userId),
-            role: TripMemberRole.OWNER,
-            status: TripMemberStatus.ACTIVE,
-            invitedBy: new mongoose.Types.ObjectId(userId),
-            joinedAt: new Date(),
+            totalBudget: payload.initialBudget,
           },
         ],
         { session },
       );
-
-      const dates = getDatesInRange(startDate, endDate);
-      if (dates.length > 0) {
-        await Day.insertMany(
-          dates.map((date) => ({ tripId: created._id, date })),
-          { ordered: false, session },
-        );
-      }
-
-      if (payload.initialBudget !== undefined) {
-        await BudgetSettings.create(
-          [
-            {
-              tripId: created._id,
-              totalBudget: payload.initialBudget,
-            },
-          ],
-          { session },
-        );
-      }
-    });
-
-    if (!trip) {
-      throw new Error("Transaction did not produce a trip");
     }
-    return trip;
-  } finally {
-    void session.endSession();
+    return created;
   }
+  return options ? persist(options.session) : mongoose.connection.transaction(persist);
 }
 
 /**
@@ -316,7 +355,11 @@ export async function getTripById(tripId: string, userId: string) {
  *   - Days outside the new range (and their Activities) are deleted.
  *   - Missing days inside the new range are created.
  */
-export async function updateTrip(tripId: string, payload: UpdateTripPayload) {
+export async function updateTrip(
+  tripId: string,
+  payload: UpdateTripPayload,
+  externalSession?: ClientSession,
+) {
   const trip = await Trip.findById(tripId);
   if (!trip) {
     throw new NotFoundError("Trip not found");
@@ -334,6 +377,9 @@ export async function updateTrip(tripId: string, payload: UpdateTripPayload) {
   }
   if (payload.travelerCount !== undefined) {
     updates.travelerCount = payload.travelerCount;
+    if (trip.planning?.travelerCountUndecided) {
+      updates["planning.travelerCountUndecided"] = false;
+    }
   }
   if (payload.isPublic !== undefined) {
     updates.isPublic = payload.isPublic;
@@ -370,9 +416,7 @@ export async function updateTrip(tripId: string, payload: UpdateTripPayload) {
     updates.endDate = newEndDate;
   }
 
-  const session = await mongoose.startSession();
-  try {
-    await session.withTransaction(async () => {
+  const runUpdate = async (session: ClientSession) => {
       if (datesChanged) {
         const oldKeys = new Set(
           getDatesInRange(oldStartDate, oldEndDate).map(dateKey),
@@ -401,20 +445,29 @@ export async function updateTrip(tripId: string, payload: UpdateTripPayload) {
             .distinct("_id")
             .session(session);
 
-          await Promise.all([
-            Day.deleteMany({ tripId, date: { $in: removedDates } }).session(
-              session,
-            ),
-            Activity.deleteMany({ _id: { $in: activityIds } }).session(session),
-            Comment.deleteMany({
-              tripId,
-              targetId: { $in: [...dayIds, ...activityIds] },
-            }).session(session),
-            Expense.updateMany(
-              { tripId, activityId: { $in: activityIds } },
-              { $set: { activityId: null } },
-            ).session(session),
-          ]);
+          await Day.deleteMany({ tripId, date: { $in: removedDates } }).session(
+            session,
+          );
+          await Activity.deleteMany({ _id: { $in: activityIds } }).session(
+            session,
+          );
+          await Comment.deleteMany({
+            tripId,
+            targetId: { $in: [...dayIds, ...activityIds] },
+          }).session(session);
+          await Expense.updateMany(
+            { tripId, activityId: { $in: activityIds } },
+            { $set: { activityId: null } },
+          ).session(session);
+          if (trip.planning?.itinerary?.length) {
+            // Keep Trip Research in step with the calendar when a date-only
+            // shrink drops days without an itineraryUpdates payload.
+            await Trip.updateOne(
+              { _id: tripId },
+              { $pull: { "planning.itinerary": { date: { $in: removedKeys } } } },
+              { session },
+            );
+          }
         }
 
         if (addedKeys.length > 0) {
@@ -433,12 +486,22 @@ export async function updateTrip(tripId: string, payload: UpdateTripPayload) {
         { $set: updates },
         { returnDocument: "after", session },
       );
-    });
-  } finally {
-    void session.endSession();
+  };
+
+  if (externalSession) {
+    await runUpdate(externalSession);
+  } else {
+    const session = await mongoose.startSession();
+    try {
+      await session.withTransaction(() => runUpdate(session));
+    } finally {
+      void session.endSession();
+    }
   }
 
-  return await Trip.findById(tripId);
+  return externalSession
+    ? await Trip.findById(tripId).session(externalSession)
+    : await Trip.findById(tripId);
 }
 
 /**
@@ -447,6 +510,61 @@ export async function updateTrip(tripId: string, payload: UpdateTripPayload) {
  * Cloudinary assets are destroyed after the transaction commits; failures are
  * logged, not thrown, because the database is already the source of truth.
  */
+export async function deleteTripCascadeInSession(
+  tripId: string,
+  session: ClientSession,
+) {
+  const checklistIds = await Checklist.find({ tripId })
+    .distinct("_id")
+    .session(session);
+
+  // Sequential on purpose: every write shares the same transaction session, and
+  // MongoDB does not support parallel operations on one session.
+  await TripMember.deleteMany({ tripId }).session(session);
+  await PendingInvite.deleteMany({ tripId }).session(session);
+  await Day.deleteMany({ tripId }).session(session);
+  await Activity.deleteMany({ tripId }).session(session);
+  await Comment.deleteMany({ tripId }).session(session);
+  await Checklist.deleteMany({ tripId }).session(session);
+  await File.deleteMany({ tripId }).session(session);
+  await Reservation.deleteMany({ tripId }).session(session);
+  await BudgetSettings.deleteMany({ tripId }).session(session);
+  await Expense.deleteMany({ tripId }).session(session);
+  await Settlement.deleteMany({ tripId }).session(session);
+  await Poll.deleteMany({ tripId }).session(session);
+  await Notification.deleteMany({ tripId }).session(session);
+  if (checklistIds.length > 0) {
+    await ChecklistItem.deleteMany({
+      checklistId: { $in: checklistIds },
+    }).session(session);
+  }
+
+  await Trip.findByIdAndDelete(tripId).session(session);
+}
+
+export async function destroyTripCloudinaryAssets(
+  tripId: string,
+  files: { cloudinaryId: string; resourceType: string }[],
+  coverImageUrl?: string | null,
+) {
+  const results = await Promise.allSettled([
+    ...files.map((f) =>
+      cloudinary.uploader.destroy(f.cloudinaryId, {
+        resource_type: f.resourceType,
+      }),
+    ),
+    destroyCover(coverImageUrl),
+  ]);
+  for (const r of results) {
+    if (r.status === "rejected") {
+      logger.error("Failed to delete Cloudinary asset for deleted trip", {
+        tripId,
+        err: r.reason as unknown,
+      });
+    }
+  }
+}
+
 export async function deleteTripCascade(tripId: string) {
   const trip = await Trip.findById(tripId);
   if (!trip) {
@@ -459,54 +577,12 @@ export async function deleteTripCascade(tripId: string) {
 
   const session = await mongoose.startSession();
   try {
-    await session.withTransaction(async () => {
-      const checklistIds = await Checklist.find({ tripId })
-        .distinct("_id")
-        .session(session);
-
-      await Promise.all([
-        TripMember.deleteMany({ tripId }).session(session),
-        PendingInvite.deleteMany({ tripId }).session(session),
-        Day.deleteMany({ tripId }).session(session),
-        Activity.deleteMany({ tripId }).session(session),
-        Comment.deleteMany({ tripId }).session(session),
-        Checklist.deleteMany({ tripId }).session(session),
-        File.deleteMany({ tripId }).session(session),
-        Reservation.deleteMany({ tripId }).session(session),
-        BudgetSettings.deleteMany({ tripId }).session(session),
-        Expense.deleteMany({ tripId }).session(session),
-        Settlement.deleteMany({ tripId }).session(session),
-        Poll.deleteMany({ tripId }).session(session),
-        Notification.deleteMany({ tripId }).session(session),
-        checklistIds.length > 0
-          ? ChecklistItem.deleteMany({
-              checklistId: { $in: checklistIds },
-            }).session(session)
-          : Promise.resolve(),
-      ]);
-
-      await Trip.findByIdAndDelete(tripId).session(session);
-    });
+    await session.withTransaction(() => deleteTripCascadeInSession(tripId, session));
   } finally {
     void session.endSession();
   }
 
-  const results = await Promise.allSettled([
-    ...files.map((f) =>
-      cloudinary.uploader.destroy(f.cloudinaryId, {
-        resource_type: f.resourceType,
-      }),
-    ),
-    destroyCover(trip.coverImageUrl),
-  ]);
-  for (const r of results) {
-    if (r.status === "rejected") {
-      logger.error("Failed to delete Cloudinary asset for deleted trip", {
-        tripId,
-        err: r.reason as unknown,
-      });
-    }
-  }
+  await destroyTripCloudinaryAssets(tripId, files, trip.coverImageUrl);
 }
 
 const COVER_FOLDER = "tabi/covers/";

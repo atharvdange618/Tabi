@@ -65,12 +65,16 @@ export function formatTripDate(iso: string) {
   });
 }
 
+export function parseTripDate(iso: string, usesCalendarDates: boolean) {
+  return parseISO(usesCalendarDates && iso.endsWith("T00:00:00.000Z") ? iso.slice(0, 10) : iso);
+}
+
 export function getDaysCount(start: string, end: string) {
   const s = new Date(start);
   const e = new Date(end);
   return (
     Math.max(
-      1,
+      0,
       Math.round((e.getTime() - s.getTime()) / (1000 * 60 * 60 * 24)),
     ) + 1
   );

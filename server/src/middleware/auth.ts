@@ -8,6 +8,10 @@ const isDev = env.NODE_ENV !== "production";
 
 export const clerkAuth = clerkMiddleware();
 
+export function findDbUser(clerkId: string) {
+  return User.findOne({ clerkId });
+}
+
 export function requireAuthentication(
   req: Request,
   res: Response,
@@ -54,7 +58,7 @@ export async function resolveDbUser(
       return;
     }
 
-    let user = await User.findOne({ clerkId });
+    let user = await findDbUser(clerkId);
 
     if (!user) {
       const clerkUser = await clerkClient.users.getUser(clerkId);

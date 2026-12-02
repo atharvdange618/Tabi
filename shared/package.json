@@ -7,7 +7,8 @@
   "exports": {
     ".": "./index.ts",
     "./types": "./types/index.ts",
-    "./validations": "./validations/index.ts"
+    "./validations": "./validations/index.ts",
+    "./validations/mcp": "./validations/mcp.ts"
   },
   "peerDependencies": {
     "typescript": "^5"

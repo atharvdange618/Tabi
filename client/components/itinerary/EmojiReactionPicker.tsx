@@ -97,7 +97,7 @@ function EmojiPickerPopover({
         type="button"
         disabled={disabled}
         onClick={handleOpen}
-        className="flex items-center gap-0.5 h-6 px-1.5 rounded-full border border-dashed border-[#d1d5db] text-[#9CA3AF] hover:border-[#1A1A1A] hover:text-[#6B7280] transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+        className="flex items-center gap-0.5 h-6 px-1.5 rounded-full border border-dashed border-[#d1d5db] text-[#4B5563] hover:border-[#1A1A1A] hover:text-[#6B7280] transition-all disabled:opacity-50 disabled:cursor-not-allowed"
         aria-label="Add reaction"
       >
         <SmilePlus size={13} />
@@ -145,7 +145,7 @@ export default function EmojiReactionPicker({
             title={`${r.users.length} reaction${r.users.length !== 1 ? "s" : ""}`}
           >
             <span>{r.emoji}</span>
-            <span className="text-[10px] font-bold">{r.users.length}</span>
+            <span className="text-xs font-bold">{r.users.length}</span>
           </button>
         );
       })}

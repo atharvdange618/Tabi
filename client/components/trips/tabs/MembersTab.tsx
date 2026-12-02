@@ -161,21 +161,21 @@ export function MembersTab({
                 <p className="font-semibold text-sm">
                   {member.userId?.name ?? "Unknown"}
                 </p>
-                <p className="text-xs text-[#9CA3AF] font-medium">
+                <p className="text-xs text-[#4B5563] font-medium">
                   {member.userId?.email}
                 </p>
               </div>
 
               <div className="flex items-center gap-2">
                 {member.pendingOwnershipTransfer && (
-                  <Badge className="border text-[11px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1 bg-amber-50 text-amber-700 border-amber-300">
+                  <Badge className="border text-xs font-bold px-2 py-0.5 rounded-full flex items-center gap-1 bg-amber-50 text-amber-700 border-amber-300">
                     <Crown size={9} />
                     Transfer pending
                   </Badge>
                 )}
                 <Badge
                   className={cn(
-                    "border text-[11px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1",
+                    "border text-xs font-bold px-2 py-0.5 rounded-full flex items-center gap-1",
                     cls,
                   )}
                 >
@@ -297,21 +297,21 @@ export function MembersTab({
                   key={invite._id}
                   className="flex items-center gap-4 bg-white border-2 border-dashed border-[#1A1A1A] rounded-xl p-4"
                 >
-                  <div className="w-10 h-10 rounded-full border-2 border-dashed border-[#1A1A1A] bg-[#f4f4f5] flex items-center justify-center text-sm font-bold shrink-0 text-[#9CA3AF]">
+                  <div className="w-10 h-10 rounded-full border-2 border-dashed border-[#1A1A1A] bg-[#f4f4f5] flex items-center justify-center text-sm font-bold shrink-0 text-[#4B5563]">
                     ?
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className="font-semibold text-sm text-[#6B7280]">
                       {invite.email ?? invite.userId?.email ?? "Unknown"}
                     </p>
-                    <p className="text-xs text-[#9CA3AF]">
+                    <p className="text-xs text-[#4B5563]">
                       Invite sent · awaiting response
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
                     <Badge
                       className={cn(
-                        "border text-[11px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1 opacity-60",
+                        "border text-xs font-bold px-2 py-0.5 rounded-full flex items-center gap-1 opacity-60",
                         cls,
                       )}
                     >
@@ -323,7 +323,7 @@ export function MembersTab({
                         onClick={() => revokeInvite.mutate(invite._id)}
                         disabled={revokeInvite.isPending}
                         title="Revoke invite"
-                        className="h-7 px-2 flex items-center gap-1 text-[11px] font-bold border-2 border-[#1A1A1A] rounded-lg shadow-[2px_2px_0px_#1A1A1A] bg-brand-coral text-[#111] hover:-translate-x-0.5 hover:-translate-y-0.5 hover:shadow-[4px_4px_0px_#1A1A1A] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none transition-all disabled:opacity-50 disabled:pointer-events-none"
+                        className="h-7 px-2 flex items-center gap-1 text-xs font-bold border-2 border-[#1A1A1A] rounded-lg shadow-[2px_2px_0px_#1A1A1A] bg-brand-coral text-[#111] hover:-translate-x-0.5 hover:-translate-y-0.5 hover:shadow-[4px_4px_0px_#1A1A1A] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none transition-all disabled:opacity-50 disabled:pointer-events-none"
                       >
                         <X size={11} strokeWidth={2.5} />
                         Revoke

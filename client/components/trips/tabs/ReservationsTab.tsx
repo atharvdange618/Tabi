@@ -149,12 +149,12 @@ export function ReservationsTab({
                   <p className="font-semibold text-sm">{res.title}</p>
                   <div className="flex items-center gap-2 mt-0.5 flex-wrap">
                     {res.datetime && (
-                      <span className="text-[11px] text-[#9CA3AF] font-medium">
+                      <span className="text-xs text-[#4B5563] font-medium">
                         {format(new Date(res.datetime), "MMM d, h:mm a")}
                       </span>
                     )}
                     {res.confirmationNumber && (
-                      <code className="text-[10px] bg-brand-cream border border-[#e5e7eb] px-1.5 py-0.5 rounded font-mono text-[#6B7280]">
+                      <code className="text-xs bg-brand-cream border border-[#e5e7eb] px-1.5 py-0.5 rounded font-mono text-[#6B7280]">
                         {res.confirmationNumber}
                       </code>
                     )}
@@ -164,7 +164,7 @@ export function ReservationsTab({
                   {res.status && (
                     <Badge
                       className={cn(
-                        "border text-[11px] font-bold px-2 py-0.5 rounded-full",
+                        "border text-xs font-bold px-2 py-0.5 rounded-full",
                         res.status === "confirmed"
                           ? "bg-brand-mint border-[#1A1A1A] text-[#111]"
                           : "bg-brand-lemon border-[#1A1A1A] text-[#111]",
@@ -203,7 +203,7 @@ export function ReservationsTab({
 
         {!isLoading && !reservations.length && (
           <div className="flex flex-col items-center justify-center py-20 text-center">
-            <p className="font-display font-black text-xl uppercase text-[#9CA3AF]">
+            <p className="font-display font-black text-xl uppercase text-[#4B5563]">
               No reservations yet
             </p>
             {canEdit && (

@@ -1,4 +1,12 @@
 import mongoose, { Schema, type InferSchemaType } from "mongoose";
+import type { Trip as SharedTrip } from "../../../shared/types/index.ts";
+
+const planningSchema = new Schema<NonNullable<SharedTrip["planning"]>>({
+  departureLocation: { type: String, required: true, maxlength: 200 },
+  travelerCountUndecided: { type: Boolean },
+  itinerary: { type: Schema.Types.Mixed },
+  approvedBudget: { type: Number },
+}, { _id: false });
 
 const tripSchema = new Schema(
   {
@@ -30,6 +38,7 @@ const tripSchema = new Schema(
       default: 1,
       min: 1,
     },
+    planning: { type: planningSchema },
     coverImageUrl: {
       type: String,
       default: "",

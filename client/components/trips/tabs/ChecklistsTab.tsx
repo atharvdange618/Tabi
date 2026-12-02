@@ -83,12 +83,12 @@ function ChecklistCard({
         <div className="flex items-center justify-between px-5 py-3.5 border-b-2 border-[#1A1A1A] bg-brand-cream">
           <div>
             <p className="font-display font-bold text-sm">{cl.title}</p>
-            <p className="text-[11px] text-[#6B7280] font-medium mt-0.5">
+            <p className="text-xs text-[#6B7280] font-medium mt-0.5">
               {done}/{total} done
             </p>
           </div>
           <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-full border-2 border-[#1A1A1A] bg-white flex items-center justify-center text-[11px] font-black">
+            <div className="w-8 h-8 rounded-full border-2 border-[#1A1A1A] bg-white flex items-center justify-center text-xs font-black">
               {pct}%
             </div>
             {canEdit && (
@@ -161,14 +161,14 @@ function ChecklistCard({
               ) : (
                 <Circle
                   size={16}
-                  className="text-[#d1d5db] group-hover/item:text-[#9CA3AF] shrink-0 transition-colors"
+                  className="text-[#d1d5db] group-hover/item:text-[#4B5563] shrink-0 transition-colors"
                 />
               )}
               <span
                 className={cn(
                   "text-sm font-medium",
                   item.isChecked
-                    ? "line-through text-[#9CA3AF]"
+                    ? "line-through text-[#4B5563]"
                     : "text-[#111]",
                 )}
               >
@@ -208,7 +208,7 @@ function ChecklistCard({
                   setAddingItem(false);
                   setNewLabel("");
                 }}
-                className="text-xs text-[#9CA3AF] hover:text-[#6B7280]"
+                className="text-xs text-[#4B5563] hover:text-[#6B7280]"
               >
                 ✕
               </button>
@@ -220,7 +220,7 @@ function ChecklistCard({
                   setAddingItem(true);
                   setTimeout(() => itemInputRef.current?.focus(), 50);
                 }}
-                className="w-full flex items-center gap-2 text-xs font-semibold text-[#9CA3AF] hover:text-[#6B7280] px-2 py-1.5 transition-colors"
+                className="w-full flex items-center gap-2 text-xs font-semibold text-[#4B5563] hover:text-[#6B7280] px-2 py-1.5 transition-colors"
               >
                 <Plus size={12} />
                 Add item
@@ -326,7 +326,7 @@ export function ChecklistsTab({
         </div>
       ) : checklists.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-20 text-center">
-          <p className="font-display font-black text-xl uppercase text-[#9CA3AF]">
+          <p className="font-display font-black text-xl uppercase text-[#4B5563]">
             No checklists yet
           </p>
           {canEdit && (

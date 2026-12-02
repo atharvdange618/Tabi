@@ -23,7 +23,7 @@ import {
 } from "lucide-react";
 import { useTrip } from "@/hooks/useTrips";
 import { useMembers } from "@/hooks/useMembers";
-import { mapRole, memberBg, toInitials } from "@/lib/helpers";
+import { mapRole, memberBg, parseTripDate, toInitials } from "@/lib/helpers";
 import { roleConfig } from "@/components/trips/tabs/_shared";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -123,10 +123,10 @@ export default function TripPage() {
   if (!trip) return null;
 
   const startDateStr = trip.startDate
-    ? format(new Date(trip.startDate), "MMM d, yyyy")
+    ? format(parseTripDate(trip.startDate, !!trip.planning), "MMM d, yyyy")
     : null;
   const endDateStr = trip.endDate
-    ? format(new Date(trip.endDate), "MMM d, yyyy")
+    ? format(parseTripDate(trip.endDate, !!trip.planning), "MMM d, yyyy")
     : null;
 
   return (
@@ -241,7 +241,7 @@ export default function TripPage() {
                   {trip.title}
                 </h1>
                 <Badge
-                  className={`border text-[11px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1 ${
+                  className={`border text-xs font-bold px-2 py-0.5 rounded-full flex items-center gap-1 ${
                     trip.coverImageUrl
                       ? "bg-white/20 border-white/40 text-white backdrop-blur-sm"
                       : roleCls
@@ -274,6 +274,11 @@ export default function TripPage() {
                     <Users className="w-3.5 h-3.5" />
                     {activeMembers.length} member
                     {activeMembers.length !== 1 ? "s" : ""}
+                  </span>
+                )}
+                {trip.planning && (
+                  <span>
+                    Travelers {trip.planning.travelerCountUndecided ? "undecided" : trip.travelerCount}
                   </span>
                 )}
               </div>
@@ -341,7 +346,7 @@ export default function TripPage() {
               </TabsContent>
 
               <TabsContent value="budget" className="mt-0">
-                <BudgetTab tripId={tripId} canEdit={canEdit} />
+                <BudgetTab tripId={tripId} canEdit={canEdit} planning={trip.planning} />
               </TabsContent>
 
               <TabsContent value="files" className="mt-0">

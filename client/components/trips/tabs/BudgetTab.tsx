@@ -33,8 +33,10 @@ import {
 import { useMembers } from "@/hooks/useMembers";
 import { useFiles } from "@/hooks/useFiles";
 import { SplitsSection } from "@/components/budget/SplitsSection";
-import type { PopulatedExpense } from "shared/types";
+import type { PopulatedExpense, Trip } from "shared/types";
 import { expenseCategories } from "shared/validations";
+import { estimateItinerary } from "shared/validations/mcp";
+import { ItineraryEstimate } from "@/components/trips/ResearchedItinerary";
 
 const categoryColors: Record<string, string> = {
   accommodation: "bg-brand-peach",
@@ -48,9 +50,11 @@ const categoryColors: Record<string, string> = {
 export function BudgetTab({
   tripId,
   canEdit,
+  planning,
 }: {
   tripId: string;
   canEdit: boolean;
+  planning?: Trip["planning"];
 }) {
   const { data: summary } = useBudgetSummary(tripId);
   const { data: rawExpenses = [] } = useExpenses(tripId);
@@ -107,8 +111,11 @@ export function BudgetTab({
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
       <div className="space-y-4">
+        {planning?.itinerary && (
+          <ItineraryEstimate estimate={estimateItinerary(planning.itinerary, planning.approvedBudget)} />
+        )}
         <div className="bg-brand-blue border-2 border-[#1A1A1A] shadow-[4px_4px_0px_#1A1A1A] rounded-xl p-5">
-          <p className="text-[11px] font-bold uppercase tracking-wider mb-3">
+          <p className="text-xs font-bold uppercase tracking-wider mb-3">
             Budget Overview
           </p>
           <p className="font-display font-black text-3xl tracking-tight mb-0.5">
@@ -130,7 +137,7 @@ export function BudgetTab({
         </div>
 
         <div className="bg-white border-2 border-[#1A1A1A] shadow-[4px_4px_0px_#1A1A1A] rounded-xl p-4">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-[#6B7280] mb-3">
+          <p className="text-xs font-bold uppercase tracking-wider text-[#6B7280] mb-3">
             By category
           </p>
           {summary?.byCategory
@@ -201,7 +208,7 @@ export function BudgetTab({
                 <p className="font-semibold text-sm truncate">
                   {exp.description}
                 </p>
-                <p className="text-[11px] text-[#9CA3AF] font-medium">
+                <p className="text-xs text-[#4B5563] font-medium">
                   Paid by{" "}
                   {typeof exp.paidBy === "object"
                     ? exp.paidBy.name
@@ -212,7 +219,7 @@ export function BudgetTab({
               {exp.fileId && (
                 <Paperclip
                   size={13}
-                  className="text-[#9CA3AF] shrink-0"
+                  className="text-[#4B5563] shrink-0"
                   aria-label="Has receipt attached"
                 />
               )}
@@ -237,7 +244,7 @@ export function BudgetTab({
             </div>
           ))}
           {!expenses.length && (
-            <p className="text-sm text-[#9CA3AF] font-medium text-center py-8">
+            <p className="text-sm text-[#4B5563] font-medium text-center py-8">
               No expenses yet.
             </p>
           )}
@@ -357,7 +364,7 @@ export function BudgetTab({
                     <SelectValue placeholder="Attach a file" />
                   </SelectTrigger>
                   <SelectContent className="border-2 border-[#1A1A1A] rounded-xl shadow-[4px_4px_0px_#1A1A1A]">
-                    <SelectItem value="__none" className="text-sm text-[#9CA3AF]">
+                    <SelectItem value="__none" className="text-sm text-[#4B5563]">
                       None
                     </SelectItem>
                     {files.map((f) => (

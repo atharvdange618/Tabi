@@ -21,6 +21,7 @@ const userSchema = new Schema(
       type: String,
       default: "",
     },
+    tripCreationVersion: { type: Number, select: false },
   },
   { timestamps: true },
 );

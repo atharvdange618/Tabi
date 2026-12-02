@@ -258,7 +258,7 @@ export default async function PublicTripPage({
 
       <div className="bg-white border-b-2 border-[#1A1A1A]">
         <div className="max-w-4xl mx-auto px-6 py-12">
-          <div className="flex items-center gap-2 text-xs font-medium text-[#9CA3AF] mb-6">
+          <div className="flex items-center gap-2 text-xs font-medium text-[#4B5563] mb-6">
             <Globe size={11} />
             <span>Public itinerary</span>
             <span>/</span>
@@ -305,7 +305,7 @@ export default async function PublicTripPage({
             </div>
 
             <div className="bg-brand-blue border-2 border-[#1A1A1A] shadow-[6px_6px_0px_#1A1A1A] rounded-2xl p-5 min-w-50">
-              <p className="text-[11px] font-bold uppercase tracking-wider mb-4">
+              <p className="text-xs font-bold uppercase tracking-wider mb-4">
                 Trip at a glance
               </p>
               <div className="space-y-3">
@@ -337,7 +337,7 @@ export default async function PublicTripPage({
                 ))}
               </div>
               <Separator className="my-4 bg-[#1A1A1A]/20" />
-              <p className="text-[11px] font-semibold text-[#374151] mb-2">
+              <p className="text-xs font-semibold text-[#374151] mb-2">
                 Planned by
               </p>
               <div className="flex -space-x-1.5">
@@ -360,7 +360,7 @@ export default async function PublicTripPage({
 
       <div className="border-b-2 border-[#1A1A1A] bg-white px-6 py-3">
         <div className="max-w-4xl mx-auto flex items-center gap-4 flex-wrap">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-[#9CA3AF]">
+          <span className="text-xs font-bold uppercase tracking-wider text-[#4B5563]">
             Categories
           </span>
           {CATEGORY_LEGEND.map(({ label, color }) => (
@@ -376,7 +376,7 @@ export default async function PublicTripPage({
               </span>
             </div>
           ))}
-          <div className="ml-auto flex items-center gap-1.5 text-[11px] font-semibold text-[#9CA3AF]">
+          <div className="ml-auto flex items-center gap-1.5 text-xs font-semibold text-[#4B5563]">
             <Lock size={10} />
             Budget &amp; files hidden
           </div>
@@ -388,7 +388,7 @@ export default async function PublicTripPage({
           <h2 className="font-display font-black text-2xl uppercase tracking-tight">
             Full Itinerary
           </h2>
-          <span className="text-sm font-medium text-[#9CA3AF]">
+          <span className="text-sm font-medium text-[#4B5563]">
             {totalActivities} activities · {trip.days.length} days
           </span>
         </div>
@@ -420,17 +420,17 @@ export default async function PublicTripPage({
                         <p className="font-display font-bold text-base">
                           {day.label ?? `Day ${dayIdx + 1}`}
                         </p>
-                        <p className="text-xs font-medium text-[#9CA3AF]">
+                        <p className="text-xs font-medium text-[#4B5563]">
                           {formatDateLabel(day.date)}
                         </p>
                       </div>
-                      <Badge className="text-[11px] font-semibold bg-white border border-[#e5e7eb] text-[#6B7280] px-2 py-0.5">
+                      <Badge className="text-xs font-semibold bg-white border border-[#e5e7eb] text-[#6B7280] px-2 py-0.5">
                         {dayActivities.length} stops
                       </Badge>
                     </div>
 
                     {dayActivities.length === 0 ? (
-                      <p className="text-xs text-[#9CA3AF] font-medium italic">
+                      <p className="text-xs text-[#4B5563] font-medium italic">
                         No activities planned for this day.
                       </p>
                     ) : (
@@ -458,20 +458,20 @@ export default async function PublicTripPage({
                                         {act.title}
                                       </p>
                                       {act.location && (
-                                        <p className="flex items-center gap-1 text-[11px] text-[#9CA3AF] font-medium mt-0.5">
+                                        <p className="flex items-center gap-1 text-xs text-[#4B5563] font-medium mt-0.5">
                                           <MapPin size={10} />
                                           {act.location}
                                         </p>
                                       )}
                                       {act.notes && (
-                                        <p className="text-[12px] text-[#6B7280] font-medium mt-0.5 leading-snug max-w-sm">
+                                        <p className="text-sm text-[#6B7280] font-medium mt-0.5 leading-snug max-w-sm">
                                           {act.notes}
                                         </p>
                                       )}
                                     </div>
                                     <Badge
                                       className={cn(
-                                        "border-2 border-[#1A1A1A] text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0",
+                                        "border-2 border-[#1A1A1A] text-xs font-bold px-2 py-0.5 rounded-full shrink-0",
                                         categoryColor,
                                       )}
                                     >
@@ -480,13 +480,13 @@ export default async function PublicTripPage({
                                   </div>
                                   <div className="flex items-center gap-3 mt-2">
                                     {startTime && (
-                                      <span className="flex items-center gap-1 text-[11px] font-mono text-[#9CA3AF]">
+                                      <span className="flex items-center gap-1 text-xs font-mono text-[#4B5563]">
                                         <Clock size={10} />
                                         {startTime}
                                       </span>
                                     )}
                                     {act.endTime && act.startTime && (
-                                      <span className="text-[11px] text-[#9CA3AF] font-medium">
+                                      <span className="text-xs text-[#4B5563] font-medium">
                                         → {formatTime(act.endTime)}
                                       </span>
                                     )}

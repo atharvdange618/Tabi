@@ -94,9 +94,9 @@ export default function LocationAutocomplete({
         />
         <div className="absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none">
           {loading ? (
-            <Loader2 size={14} className="animate-spin text-[#9CA3AF]" />
+            <Loader2 size={14} className="animate-spin text-[#4B5563]" />
           ) : (
-            <MapPin size={14} className="text-[#9CA3AF]" />
+            <MapPin size={14} className="text-[#4B5563]" />
           )}
         </div>
       </div>
@@ -113,7 +113,7 @@ export default function LocationAutocomplete({
                 }}
                 className="w-full text-left px-3 py-2 text-sm hover:bg-brand-cream transition-colors flex items-start gap-2"
               >
-                <MapPin size={13} className="mt-0.5 shrink-0 text-[#9CA3AF]" />
+                <MapPin size={13} className="mt-0.5 shrink-0 text-[#4B5563]" />
                 <span className="truncate">{result.display_name}</span>
               </button>
             </li>

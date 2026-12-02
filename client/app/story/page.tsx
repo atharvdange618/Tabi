@@ -329,7 +329,7 @@ export default function StoryPage() {
 
                 <div className="p-6 flex gap-5 flex-wrap">
                   <div className="shrink-0">
-                    <span className="font-display font-black text-[11px] uppercase tracking-widest text-[#9CA3AF]">
+                    <span className="font-display font-black text-xs uppercase tracking-widest text-[#4B5563]">
                       {beat.year}
                     </span>
                     <p className="font-display font-black text-2xl tracking-tight text-[#111] leading-snug mt-0.5">
@@ -362,7 +362,7 @@ export default function StoryPage() {
             </div>
 
             <div className="flex-1">
-              <p className="font-display font-black text-[11px] uppercase tracking-[0.2em] text-[#111]/50 mb-2">
+              <p className="font-display font-black text-xs uppercase tracking-[0.2em] text-[#111]/50 mb-2">
                 The turning point
               </p>
               <h2 className="font-display font-black text-4xl uppercase tracking-tight text-[#111] leading-tight mb-3">
@@ -410,7 +410,7 @@ export default function StoryPage() {
                 <p className="text-[#6B7280] text-sm font-medium leading-relaxed mb-4">
                   {f.description}
                 </p>
-                <span className="inline-block text-[11px] font-bold bg-brand-cream border-2 border-[#1A1A1A] rounded-full px-3 py-1 text-[#111]">
+                <span className="inline-block text-xs font-bold bg-brand-cream border-2 border-[#1A1A1A] rounded-full px-3 py-1 text-[#111]">
                   {f.tag}
                 </span>
               </div>
@@ -431,7 +431,7 @@ export default function StoryPage() {
                   key={f.label}
                   className="border-2 border-white/15 rounded-xl p-4 hover:border-brand-blue/60 transition-colors"
                 >
-                  <p className="text-white/30 text-[11px] font-bold uppercase tracking-wider mb-1">
+                  <p className="text-white/30 text-xs font-bold uppercase tracking-wider mb-1">
                     {f.label}
                   </p>
                   <p className="font-kanji font-bold text-xl text-white">
@@ -464,7 +464,7 @@ export default function StoryPage() {
                 LinkedIn post. &quot;旅&quot; sounds like something worth
                 protecting.
               </p>
-              <p className="text-[#9CA3AF] font-medium text-sm leading-relaxed">
+              <p className="text-[#4B5563] font-medium text-sm leading-relaxed">
                 Also it looks great in a neobrutalist card with a thick border
                 and an offset shadow. That was a factor.
               </p>
@@ -481,7 +481,7 @@ export default function StoryPage() {
                 journey · trip · travel
               </p>
               <div className="mt-4 pt-4 border-t-2 border-[#1A1A1A]">
-                <p className="text-[11px] font-bold text-[#111]/40 uppercase tracking-widest">
+                <p className="text-xs font-bold text-[#111]/40 uppercase tracking-widest">
                   Japanese
                 </p>
               </div>
@@ -551,7 +551,7 @@ export default function StoryPage() {
                   <p className="font-display font-bold text-sm text-[#111] leading-snug truncate">
                     {person.name}
                   </p>
-                  <p className="text-[11px] font-semibold text-[#9CA3AF] group-hover:text-brand-blue transition-colors truncate">
+                  <p className="text-xs font-semibold text-[#4B5563] group-hover:text-brand-blue transition-colors truncate">
                     @{person.handle}
                   </p>
                 </div>
