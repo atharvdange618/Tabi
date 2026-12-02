@@ -22,7 +22,7 @@ router.use("/webhooks", webhookRoutes);
 
 // Trip CRUD
 router.use("/trips", tripRoutes);
-if (env.NODE_ENV !== "production" && env.MCP_ENABLED === "true") {
+if (env.MCP_ENABLED === "true") {
   router.use("/trip-changes", tripChangeProposalRoutes);
 }
 

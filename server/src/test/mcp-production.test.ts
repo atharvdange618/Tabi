@@ -39,6 +39,13 @@ describe("MCP with production settings", () => {
     );
   });
 
+  it("requires authentication for proposal review and approval", async () => {
+    const proposalPath = "/api/v1/trip-changes/000000000000000000000001";
+
+    await request(app).get(proposalPath).expect(401);
+    await request(app).post(`${proposalPath}/approve`).send({}).expect(401);
+  });
+
   it("derives the issuer from production keys", async () => {
     const { createMcpRouter } = await import("../mcp/router.ts");
 
