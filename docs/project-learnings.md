@@ -86,7 +86,7 @@ The lesson: when an agent acts for a person, the approval has to cover the exact
 
 **Real-time updates with WebSockets.** The current architecture is request-response plus 10-second polling. Multiple users editing the same trip see each other's changes on the next fetch or after a mutation invalidates the query cache. A small WebSocket or SSE channel would make collaboration feel immediate. This was deferred due to time, not complexity.
 
-**A Claude Code pilot.** Codex CLI is the only client tested end to end. Claude Code and other CIMD clients should be piloted before the production MCP URL is announced, because discovery and consent differ by client.
+**A Claude Code pilot.** Codex Desktop and Codex CLI have been verified against the hosted endpoint, and OpenCode has been piloted locally. Claude Code still needs a pilot because discovery and consent differ by client. [MCP client checks](mcp.md#supported-clients-and-setup)
 
 **Rate limiting on the invite and MCP routes.** The invite endpoint sends emails and creates records; MCP tool calls can trigger expensive research. Neither has rate limiting beyond Clerk's token checks. `express-rate-limit` on those routes would prevent abuse.
 

@@ -10,16 +10,22 @@ On the VPS, nginx sends `POST /mcp` and `/.well-known/oauth-protected-resource/`
 
 ## Supported clients and setup
 
-### Codex CLI (verified)
+### Codex Desktop and CLI (verified)
 
-Verified against the hosted server with Codex CLI (Clerk Express `2.1.70`, MCP SDK `1.32.0`):
+Add the hosted Tabi server and sign in with your Tabi account.
 
 ```sh
 codex mcp add tabi --url https://tabi.atharvdange.com/mcp
 codex mcp login tabi
 ```
 
-For a local instance use `http://localhost:8000/mcp` in both commands. Sign in to Tabi with the same account when reviewing a proposal. The OAuth PKCE, opaque-token and revocation checks were verified with Codex CLI during the MCP work.
+For a local instance, use `http://localhost:8000/mcp` when adding the server. Open approval links in a browser signed in to the same Tabi account. To reconnect, run `codex mcp login tabi` again and choose that account in the browser.
+
+**Hosted Codex Desktop check, 2 December 2026.** OAuth sign-in and reconnection worked. Codex researched a three-day itinerary with source links and marked room, rental, and entry prices or availability as unverified where needed. The approval page loaded in Tabi, the traveler approved the plan, and `create_trip` returned a private trip link. Codex found the trip with `list_trips` and read the itinerary, reservations, and budget with `get_trip`. The saved plan showed all 25 stops and their research in Tabi. Retrying `create_trip` returned the same trip.
+
+**Server integration checks.** All 409 server tests passed. The MCP tests exercise all five tools, including approved updates and owner-only deletions against test trips. They check same-account approval, blocked access from unrelated accounts, reservation preservation on replan, stale proposal rejection, and safe retries. The production route test checks that review and approval require sign-in when MCP is enabled. [Read tests](../server/src/test/mcp-read.test.ts) · [Itinerary tests](../server/src/test/mcp-itinerary.test.ts) · [Update and deletion tests](../server/src/test/mcp-update-delete.test.ts) · [Production route test](../server/src/test/mcp-production.test.ts)
+
+The earlier hosted Codex CLI check also verified OAuth PKCE, opaque access tokens, and grant revocation with Clerk Express `2.1.70` and MCP SDK `1.32.0`.
 
 ### OpenCode (verified)
 
