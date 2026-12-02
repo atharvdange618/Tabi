@@ -1,6 +1,34 @@
 # Database Design
 
-> MongoDB (Atlas M0) via Mongoose 9.x. All ObjectId references use Mongoose `Schema.Types.ObjectId` with `ref`.
+> Last updated: 2026-12-02. MongoDB (Atlas M0 in production, MongoDB 8 locally) via Mongoose 9.2. All ObjectId references use `Schema.Types.ObjectId` with `ref`.
+
+---
+
+## Collection Naming
+
+Mongoose derives collection names from the model name: lowercase and pluralized. None of the models set a `collection` option, so the real names have no underscores:
+
+| Model | Collection |
+| --- | --- |
+| `User` | `users` |
+| `Trip` | `trips` |
+| `TripMember` | `tripmembers` |
+| `PendingInvite` | `pendinginvites` |
+| `Day` | `days` |
+| `Activity` | `activities` |
+| `Comment` | `comments` |
+| `Checklist` | `checklists` |
+| `ChecklistItem` | `checklistitems` |
+| `File` | `files` |
+| `Reservation` | `reservations` |
+| `BudgetSettings` | `budgetsettings` |
+| `Expense` | `expenses` |
+| `Settlement` | `settlements` |
+| `Poll` | `polls` |
+| `Notification` | `notifications` |
+| `TripChangeProposal` | `tripchangeproposals` |
+
+`TripChangeProposal` is not exported from `server/src/models/index.ts`; it is imported from its own file. That is why older docs counted 16 collections. The collection exists and is used by the MCP approval flow.
 
 ---
 
@@ -9,386 +37,537 @@
 ```mermaid
 erDiagram
     USERS ||--o{ TRIPS : "creates"
-    USERS ||--o{ TRIP_MEMBERS : "joins"
+    USERS ||--o{ TRIPMEMBERS : "joins"
     USERS ||--o{ NOTIFICATIONS : "receives"
-    TRIPS ||--o{ TRIP_MEMBERS : "has"
-    TRIPS ||--o{ PENDING_INVITES : "has"
+    USERS ||--o{ TRIPCHANGEPROPOSALS : "requests"
+    TRIPS ||--o{ TRIPMEMBERS : "has"
+    TRIPS ||--o{ PENDINGINVITES : "has"
     TRIPS ||--o{ DAYS : "contains"
     TRIPS ||--o{ COMMENTS : "has"
     TRIPS ||--o{ CHECKLISTS : "has"
     TRIPS ||--o{ FILES : "stores"
     TRIPS ||--o{ RESERVATIONS : "tracks"
-    TRIPS ||--o{ NOTIFICATIONS : "generates"
-    TRIPS ||--|{ BUDGET_SETTINGS : "configures"
     TRIPS ||--o{ EXPENSES : "logs"
+    TRIPS ||--o{ SETTLEMENTS : "records"
+    TRIPS ||--o{ POLLS : "asks"
+    TRIPS ||--o{ NOTIFICATIONS : "generates"
+    TRIPS ||--|| BUDGETSETTINGS : "configures"
     DAYS ||--o{ ACTIVITIES : "schedules"
-    CHECKLISTS ||--o{ CHECKLIST_ITEMS : "contains"
+    CHECKLISTS ||--o{ CHECKLISTITEMS : "contains"
     COMMENTS ||--o{ COMMENTS : "threads"
-    USERS ||--o{ NOTIFICATIONS : "triggers"
 ```
 
 ---
 
 ## 1. Users
 
-Synced from Clerk via webhook. This is a **read-mostly** collection where the application only writes on `user.created` and `user.updated` Clerk events. Every other collection references users through `ObjectId`, never through `clerkId` directly.
+Synced from Clerk via webhook. Read-mostly: the application only writes on `user.created` and `user.updated`, plus one counter on trip creation. Every other collection references users by `_id`, never by `clerkId`.
 
-| Field       | Type     | Required | Default    | Notes                            |
-| ----------- | -------- | -------- | ---------- | -------------------------------- |
-| `_id`       | ObjectId | auto     |            | Mongoose default                 |
-| `clerkId`   | String   | yes      |            | Unique. Clerk's external user ID |
-| `email`     | String   | yes      |            | Unique. Synced from Clerk        |
-| `name`      | String   | yes      |            | Display name                     |
-| `avatarUrl` | String   | no       | `""`       | Clerk-hosted profile image URL   |
-| `createdAt` | Date     | auto     | `Date.now` | Mongoose timestamps              |
-| `updatedAt` | Date     | auto     | `Date.now` | Mongoose timestamps              |
+| Field | Type | Required | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `_id` | ObjectId | auto | | |
+| `clerkId` | String | yes | | Unique. Clerk's external user ID |
+| `email` | String | yes | | Unique. Synced from Clerk |
+| `name` | String | yes | | Display name |
+| `avatarUrl` | String | no | `""` | Clerk-hosted profile image |
+| `tripCreationVersion` | Number | no | | `select: false`. Incremented on every trip create; never exposed in API responses |
+| `createdAt` | Date | auto | | |
+| `updatedAt` | Date | auto | | |
 
 **Indexes:**
+
 | Index | Type | Rationale |
-|----------------------|--------|--------------------------------------------------------|
-| `{ clerkId: 1 }` | Unique | Webhook lookups: find user by Clerk ID on every auth |
-| `{ email: 1 }` | Unique | Invite resolution: match pending invites by email |
+| --- | --- | --- |
+| `{ clerkId: 1 }` | Unique | Auth middleware resolves Clerk ID to a user |
+| `{ email: 1 }` | Unique | Invite resolution by email |
 
 **Design decisions:**
 
-- `updatedAt` added because Clerk `user.updated` events need a timestamp to track sync freshness.
-- We don't store any auth tokens. Clerk owns the session lifecycle entirely.
+- No auth tokens are stored. Clerk owns the session lifecycle.
+- `tripCreationVersion` is hidden by default so it never leaks through API responses.
 
 ---
 
 ## 2. Trips
 
-The central entity. Every other collection (except `users`) hangs off a trip via `tripId`.
+The central entity. Almost every other collection hangs off a trip through `tripId`.
 
-| Field           | Type     | Required | Default    | Notes                                 |
-| --------------- | -------- | -------- | ---------- | ------------------------------------- |
-| `_id`           | ObjectId | auto     |            |                                       |
-| `title`         | String   | yes      |            | Max 100 chars                         |
-| `description`   | String   | no       | `""`       | Max 500 chars                         |
-| `startDate`     | Date     | yes      |            |                                       |
-| `endDate`       | Date     | yes      |            | Must be >= startDate                  |
-| `travelerCount` | Number   | no       | `1`        | Min 1                                 |
-| `coverImageUrl` | String   | no       | `""`       | Cloudinary URL                        |
-| `createdBy`     | ObjectId | yes      |            | Ref → `users`. Immutable after create |
-| `createdAt`     | Date     | auto     | `Date.now` |                                       |
-| `updatedAt`     | Date     | auto     | `Date.now` |                                       |
+| Field | Type | Required | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `_id` | ObjectId | auto | | |
+| `title` | String | yes | | Max 100 |
+| `description` | String | no | `""` | Max 500 |
+| `destination` | String | no | `""` | Max 200. Also used by Discover search |
+| `startDate` | Date | yes | | Midnight UTC |
+| `endDate` | Date | yes | | Must be on or after `startDate` |
+| `travelerCount` | Number | no | `1` | Min 1. A planning hint, not the member count |
+| `planning` | Embedded | no | | Present when a trip came from MCP research |
+| `planning.departureLocation` | String | yes (inside `planning`) | | Max 200 |
+| `planning.travelerCountUndecided` | Boolean | no | | The agent explicitly left headcount open |
+| `planning.itinerary` | Mixed | no | | Researched itinerary, stops and booking checks |
+| `planning.approvedBudget` | Number | no | | Group budget approved with the plan |
+| `coverImageUrl` | String | no | `""` | Cloudinary URL |
+| `createdBy` | ObjectId | yes | | Ref → `users`. Immutable in practice |
+| `isPublic` | Boolean | no | `false` | Enables the public trip page and Discover |
+| `tags` | String[] | no | `[]` | Max 10 tags, each 1–20 characters |
+| `createdAt` | Date | auto | | |
+| `updatedAt` | Date | auto | | |
 
 **Indexes:**
-| Index | Type | Rationale |
-|--------------------|--------|------------------------------------------------------------|
-| `{ createdBy: 1 }` | Normal | Dashboard query: "show me all trips I created" |
 
-> [!NOTE]
-> The dashboard query ("show me my trips") actually goes through `trip_members` first (find all trips where userId = me, status = active), then populates the trip. So the primary query path is via `trip_members`, not this index. The `createdBy` index is a secondary access path for admin-like queries.
+| Index | Type | Rationale |
+| --- | --- | --- |
+| `{ createdBy: 1 }` | Normal | Secondary "trips I created" lookup |
+| `{ isPublic: 1, createdAt: -1 }` | Compound | Discover, newest first |
+| `{ isPublic: 1, destination: 1 }` | Compound | Discover destination filter |
+| `{ isPublic: 1, tags: 1 }` | Multikey | Discover tag filter |
 
 **Design decisions:**
 
-- `travelerCount` defaults to 1 instead of being derived from member count. This is intentional because the trip owner might set it for planning purposes before all members have joined ("we'll be 6 people"). It's a planning hint, not an exact count.
-- `startDate` and `endDate` are stored as `Date` (midnight UTC). When the trip is created, the server auto-generates `Day` documents for each date in the range, ensuring the itinerary skeleton exists immediately.
+- The dashboard query goes through `tripmembers` first, then populates the trip. The `createdBy` index is not the hot path.
+- `planning` stores agent research separately from the itinerary documents. The calendar still reads `days` and `activities`; `planning.itinerary` feeds the research panel, booking checks and the cost estimate.
+- Days are generated when a trip is created and reconciled whenever the date range changes.
 
 ---
 
 ## 3. Trip Members
 
-The junction table between users and trips. This is the **most queried collection** in the system because every single authenticated API request to a trip resource needs to verify membership first.
+The junction between users and trips, and the most queried collection in the system. Every authenticated request to a trip resource checks membership here first.
 
-| Field                                    | Type     | Required | Default    | Notes                                   |
-| ---------------------------------------- | -------- | -------- | ---------- | --------------------------------------- |
-| `_id`                                    | ObjectId | auto     |            |                                         |
-| `tripId`                                 | ObjectId | yes      |            | Ref → `trips`                           |
-| `userId`                                 | ObjectId | yes      |            | Ref → `users`                           |
-| `role`                                   | String   | yes      |            | Enum: `owner`, `editor`, `viewer`       |
-| `status`                                 | String   | yes      | `"active"` | Enum: `active`, `pending`               |
-| `invitedBy`                              | ObjectId | yes      |            | Ref → `users`. Self-ref for the owner   |
-| `joinedAt`                               | Date     | no       |            | Set when status changes to `active`     |
-| `pendingOwnershipTransfer`               | Object   | no       |            | Present when ownership transfer pending |
-| `pendingOwnershipTransfer.fromUserId`    | ObjectId | no       |            | Ref → `users`. Who initiated transfer   |
-| `pendingOwnershipTransfer.transferredAt` | Date     | no       |            | When transfer was initiated             |
-| `createdAt`                              | Date     | auto     | `Date.now` |                                         |
+| Field | Type | Required | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `_id` | ObjectId | auto | | |
+| `tripId` | ObjectId | yes | | Ref → `trips` |
+| `userId` | ObjectId | yes | | Ref → `users` |
+| `role` | String | yes | | Enum: `owner`, `editor`, `viewer` |
+| `status` | String | yes | `"active"` | Enum: `active`, `pending` |
+| `invitedBy` | ObjectId | yes | | Ref → `users`. Self-reference for the owner |
+| `joinedAt` | Date | no | | Set when status becomes `active` |
+| `pendingOwnershipTransfer` | Embedded | no | | Present while a transfer awaits acceptance |
+| `pendingOwnershipTransfer.fromUserId` | ObjectId | yes (inside) | | Ref → `users` |
+| `pendingOwnershipTransfer.transferredAt` | Date | yes (inside) | | |
+| `createdAt` | Date | auto | | |
+| `updatedAt` | Date | auto | | |
 
 **Indexes:**
+
 | Index | Type | Rationale |
-|--------------------------------|----------------|---------------------------------------------------------------|
-| `{ tripId: 1, userId: 1 }` | Unique Compound | Prevent duplicate memberships. Also serves the permission check: "is this user a member of this trip?" |
-| `{ userId: 1, status: 1 }` | Compound | Dashboard query: "all active trips for this user" |
+| --- | --- | --- |
+| `{ tripId: 1, userId: 1 }` | Unique | Prevent duplicate memberships; also the permission check |
+| `{ userId: 1, status: 1 }` | Compound | Dashboard: all active trips for a user |
+| `{ tripId: 1 }` partial, `pendingOwnershipTransfer: { $exists: true }` | Unique | At most one pending ownership transfer per trip |
 
-**Invariants (enforced in application code):**
+**Invariants (application code):**
 
-1. Exactly **one** member with role `owner` per trip at all times.
-2. The owner **cannot** leave or be removed without first transferring ownership.
-3. Ownership transfer requires acceptance: initiating creates `pendingOwnershipTransfer` on target member, accepting changes roles atomically, declining removes pending state.
-
-**Design decisions:**
-
-- `status: "pending"` is used when an existing user is invited but hasn't accepted yet (the invite was sent to someone who already has an account). For email-only invites to non-users, we use `pending_invites` instead. This dual-path approach avoids creating user records for people who may never sign up.
+1. Exactly one `owner` per trip.
+2. The owner cannot leave or be removed without a transfer.
+3. A transfer is a request: the target accepts or declines. Acceptance swaps roles in one transaction.
 
 ---
 
 ## 4. Pending Invites
 
-Invitations sent to email addresses that may or may not belong to existing users. These are ephemeral and designed to expire.
+Invitations for email addresses that may not belong to a Tabi user. Ephemeral by design.
 
-| Field       | Type     | Required | Default    | Notes                                          |
-| ----------- | -------- | -------- | ---------- | ---------------------------------------------- |
-| `_id`       | ObjectId | auto     |            |                                                |
-| `tripId`    | ObjectId | yes      |            | Ref → `trips`                                  |
-| `email`     | String   | yes      |            | Lowercased before storage                      |
-| `role`      | String   | yes      |            | Enum: `editor`, `viewer` (never `owner`)       |
-| `invitedBy` | ObjectId | yes      |            | Ref → `users`                                  |
-| `token`     | String   | yes      |            | Unique. Cryptographically random (32-byte hex) |
-| `expiresAt` | Date     | yes      |            | Default: 7 days from creation                  |
-| `createdAt` | Date     | auto     | `Date.now` |                                                |
+| Field | Type | Required | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `_id` | ObjectId | auto | | |
+| `tripId` | ObjectId | yes | | Ref → `trips` |
+| `email` | String | yes | | Lowercased before storage |
+| `role` | String | yes | | Enum: `editor`, `viewer`. Never `owner` |
+| `invitedBy` | ObjectId | yes | | Ref → `users` |
+| `token` | String | yes | | Unique, 32-byte hex |
+| `expiresAt` | Date | yes | | Seven days after creation |
+| `createdAt` | Date | auto | | |
+| `updatedAt` | Date | auto | | |
 
 **Indexes:**
+
 | Index | Type | Rationale |
-|-------------------------------|--------|-----------------------------------------------------------|
-| `{ token: 1 }` | Unique | Accept/decline flow: lookup invite by URL token |
-| `{ tripId: 1, email: 1 }` | Unique | Prevent duplicate invites to the same email for same trip |
-| `{ expiresAt: 1 }` | TTL | MongoDB auto-deletes expired invites. `expireAfterSeconds: 0` |
-
-**Design decisions:**
-
-- The `expiresAt` TTL index lets MongoDB garbage-collect expired invites automatically without a cron job.
-- `role` excludes `owner` by type constraint. Ownership can only be transferred, never invited.
-- When an invite is accepted, the invite document is deleted and a `trip_members` document is created in the same logical operation.
+| --- | --- | --- |
+| `{ token: 1 }` | Unique | Accept/decline by URL token |
+| `{ tripId: 1, email: 1 }` | Unique | One invite per email per trip |
+| `{ expiresAt: 1 }` | TTL, `expireAfterSeconds: 0` | Mongo removes expired invites |
 
 ---
 
 ## 5. Days
 
-One document per calendar date within a trip's date range. Auto-generated on trip creation, which means users never manually create days. They only edit meta on existing ones.
+One document per calendar date in the trip range. Auto-generated on trip creation, then reconciled when dates change.
 
-| Field       | Type     | Required | Default    | Notes                              |
-| ----------- | -------- | -------- | ---------- | ---------------------------------- |
-| `_id`       | ObjectId | auto     |            |                                    |
-| `tripId`    | ObjectId | yes      |            | Ref → `trips`                      |
-| `date`      | Date     | yes      |            | Midnight UTC for that calendar day |
-| `label`     | String   | no       | `""`       | e.g. "Arrival Day", "Free Day"     |
-| `notes`     | String   | no       | `""`       |                                    |
-| `createdAt` | Date     | auto     | `Date.now` |                                    |
+| Field | Type | Required | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `_id` | ObjectId | auto | | |
+| `tripId` | ObjectId | yes | | Ref → `trips` |
+| `date` | Date | yes | | Midnight UTC |
+| `label` | String | no | `""` | e.g. "Arrival Day" |
+| `notes` | String | no | `""` | |
+| `createdAt` | Date | auto | | |
+| `updatedAt` | Date | auto | | |
 
 **Indexes:**
+
 | Index | Type | Rationale |
-|------------------------------|----------------|----------------------------------------------------------|
-| `{ tripId: 1, date: 1 }` | Unique Compound | Prevent duplicate days. Also the primary query: "GET all days for this trip, sorted by date" |
+| --- | --- | --- |
+| `{ tripId: 1, date: 1 }` | Unique | Prevent duplicate days; serves "all days for this trip, sorted" |
 
 **Design decisions:**
 
-- Days are auto-generated when a trip is created. If the trip dates change (PATCH), the system adds or removes days accordingly. Days with existing activities are never silently deleted; the API should warn the client.
-- `date` is stored at midnight UTC. All date math happens UTC-aligned on the server.
+- Shrinking the date range deletes the removed days, their activities, comments on those targets, and unlinks expenses. It also prunes `planning.itinerary` entries that referenced the removed dates, so research and cost estimates do not outlive the days they describe.
+- Expanding the range creates the missing days. Existing days are untouched.
 
 ---
 
 ## 6. Activities
 
-Individual items within a day. Support drag-to-reorder via a `position` float field.
+Items inside a day. Reordering uses a float `position`.
 
-| Field           | Type     | Required | Default    | Notes                                                                          |
-| --------------- | -------- | -------- | ---------- | ------------------------------------------------------------------------------ |
-| `_id`           | ObjectId | auto     |            |                                                                                |
-| `dayId`         | ObjectId | yes      |            | Ref → `days`                                                                   |
-| `tripId`        | ObjectId | yes      |            | Ref → `trips`. Denormalized for permission checks                              |
-| `title`         | String   | yes      |            | Max 200 chars                                                                  |
-| `type`          | String   | yes      |            | Enum: `sightseeing`, `food`, `transport`, `accommodation`, `activity`, `other` |
-| `startTime`     | String   | no       |            | Format: `"HH:mm"`. Not a Date, since it's time-of-day only                     |
-| `endTime`       | String   | no       |            | Format: `"HH:mm"`                                                              |
-| `location`      | String   | no       | `""`       |                                                                                |
-| `notes`         | String   | no       | `""`       |                                                                                |
-| `estimatedCost` | Number   | no       |            | Used in budget projections                                                     |
-| `position`      | Number   | yes      |            | Float for fractional ordering                                                  |
-| `createdBy`     | ObjectId | yes      |            | Ref → `users`                                                                  |
-| `createdAt`     | Date     | auto     | `Date.now` |                                                                                |
-| `updatedAt`     | Date     | auto     | `Date.now` |                                                                                |
+| Field | Type | Required | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `_id` | ObjectId | auto | | |
+| `dayId` | ObjectId | yes | | Ref → `days` |
+| `tripId` | ObjectId | yes | | Ref → `trips`. Denormalized for permission checks |
+| `title` | String | yes | | Max 200 |
+| `type` | String | yes | | Enum: `sightseeing`, `food`, `transport`, `accommodation`, `activity`, `other` |
+| `startTime` | String | no | | `"HH:mm"`, time of day only |
+| `endTime` | String | no | | `"HH:mm"` |
+| `location` | String | no | `""` | |
+| `notes` | String | no | `""` | |
+| `estimatedCost` | Number | no | | Used in budget projections |
+| `position` | Number | yes | | Float for fractional ordering |
+| `createdBy` | ObjectId | yes | | Ref → `users` |
+| `createdAt` | Date | auto | | |
+| `updatedAt` | Date | auto | | |
 
 **Indexes:**
+
 | Index | Type | Rationale |
-|--------------------------------|----------|-----------------------------------------------------------------------|
-| `{ dayId: 1, position: 1 }` | Compound | Primary query: "all activities for a day, sorted by position" |
-| `{ tripId: 1 }` | Normal | Permission middleware and budget aggregations across the full trip |
+| --- | --- | --- |
+| `{ dayId: 1, position: 1 }` | Compound | Activities for a day, ordered |
+| `{ tripId: 1 }` | Normal | Permission checks and trip-wide budget aggregation |
 
 **Design decisions:**
 
-- **`tripId` is denormalized** onto activities even though it could be derived from `dayId → day.tripId`. This is intentional because the permission middleware needs `tripId` before it can authorize the request, and doing a join through `days` on every single activity request would be wasteful.
-- **Fractional positioning:** When item A (position 1.0) is dragged between B (2.0) and C (3.0), the new position is `(2.0 + 3.0) / 2 = 2.5`. This avoids renumbering all items. After many reorders, positions might get extremely close (floating-point limits). A periodic "rebalancing" operation can renumber positions to clean integers, but this is a future optimization.
-- **`startTime`/`endTime` are strings, not Dates.** Activities live within a `Day` that already knows its calendar date. Storing full ISO timestamps would create timezone ambiguity. A simple `"14:30"` string is unambiguous and easy to render.
+- `tripId` is denormalized so authorization does not join through `days` on every activity request.
+- Fractional positions avoid renumbering on every drag. `(2.0 + 3.0) / 2 = 2.5` inserts between neighbors.
+- Times are strings, not Dates, because the parent day already carries the calendar date.
 
 ---
 
 ## 7. Comments
 
-Threaded comments attached to either a `Day` or an `Activity`. Supports exactly one level of nesting (replies to a comment, but no nested replies).
+Threaded comments on a day or an activity, with one level of replies and emoji reactions.
 
-| Field        | Type     | Required | Default    | Notes                                         |
-| ------------ | -------- | -------- | ---------- | --------------------------------------------- |
-| `_id`        | ObjectId | auto     |            |                                               |
-| `tripId`     | ObjectId | yes      |            | Ref → `trips`                                 |
-| `targetType` | String   | yes      |            | Enum: `day`, `activity`                       |
-| `targetId`   | ObjectId | yes      |            | Polymorphic ref to either a Day or Activity   |
-| `body`       | String   | yes      |            | Max 2000 chars                                |
-| `authorId`   | ObjectId | yes      |            | Ref → `users`                                 |
-| `parentId`   | ObjectId | no       |            | Ref → `comments`. Null for top-level comments |
-| `isEdited`   | Boolean  | yes      | `false`    |                                               |
-| `createdAt`  | Date     | auto     | `Date.now` |                                               |
-| `updatedAt`  | Date     | auto     | `Date.now` |                                               |
+| Field | Type | Required | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `_id` | ObjectId | auto | | |
+| `tripId` | ObjectId | yes | | Ref → `trips` |
+| `targetType` | String | yes | | Enum: `day`, `activity` |
+| `targetId` | ObjectId | yes | | Polymorphic reference to Day or Activity |
+| `body` | String | yes | | Max 2000 |
+| `authorId` | ObjectId | yes | | Ref → `users` |
+| `parentId` | ObjectId | no | `null` | Ref → `comments` |
+| `isEdited` | Boolean | no | `false` | Set on body edits |
+| `reactions` | Array | no | `[]` | Max 6 emoji types |
+| `reactions[].emoji` | String | yes | | Max 10 characters |
+| `reactions[].users` | ObjectId[] | no | | Ref → `users` |
+| `createdAt` | Date | auto | | |
+| `updatedAt` | Date | auto | | |
 
 **Indexes:**
+
 | Index | Type | Rationale |
-|--------------------------------------------------|----------|--------------------------------------------------------------|
-| `{ tripId: 1, targetType: 1, targetId: 1 }` | Compound | Primary query: "all comments on day X" or "all comments on activity Y" |
+| --- | --- | --- |
+| `{ tripId: 1, targetType: 1, targetId: 1 }` | Compound | Comments for one day or activity |
 
 **Design decisions:**
 
-- **Polymorphic reference** (`targetType` + `targetId`) instead of separate `dayId`/`activityId` fields. This keeps the schema flat and makes the comment query generic: filter by `(targetType, targetId)` regardless of what the target is.
-- **Single-level threading only.** `parentId` can point to another comment, but the API should reject comments where the parent itself has a `parentId`. This keeps the UI simple and avoids deeply nested threads.
-- `isEdited` is set to `true` on any PATCH to the comment body, providing transparency.
+- A single polymorphic pair (`targetType`, `targetId`) keeps the query generic. The API rejects replies to replies.
+- Reaction users live in an embedded array. Reaction reads always happen with the comment, so a separate collection would add a join for no benefit.
 
 ---
 
 ## 8. Checklists
 
-Named lists (e.g., "Packing List", "Pre-Departure ToDo") that belong to a trip.
+Named lists such as "Packing List" or "Pre-departure".
 
-| Field       | Type     | Required | Default    | Notes                     |
-| ----------- | -------- | -------- | ---------- | ------------------------- |
-| `_id`       | ObjectId | auto     |            |                           |
-| `tripId`    | ObjectId | yes      |            | Ref → `trips`             |
-| `title`     | String   | yes      |            | Max 100 chars             |
-| `position`  | Number   | yes      |            | Ordering among checklists |
-| `createdBy` | ObjectId | yes      |            | Ref → `users`             |
-| `createdAt` | Date     | auto     | `Date.now` |                           |
+| Field | Type | Required | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `_id` | ObjectId | auto | | |
+| `tripId` | ObjectId | yes | | Ref → `trips` |
+| `title` | String | yes | | Max 100 |
+| `position` | Number | yes | | Order among checklists |
+| `createdBy` | ObjectId | yes | | Ref → `users` |
+| `createdAt` | Date | auto | | |
+| `updatedAt` | Date | auto | | |
 
 **Indexes:**
+
 | Index | Type | Rationale |
-|--------------------------------|----------|----------------------------------------------------------|
-| `{ tripId: 1, position: 1 }` | Compound | "All checklists for this trip, ordered" |
+| --- | --- | --- |
+| `{ tripId: 1, position: 1 }` | Compound | Checklists for a trip, ordered |
 
 ---
 
 ## 9. Checklist Items
 
-Individual checkable items within a checklist.
+Checkable items inside a checklist.
 
-| Field         | Type     | Required | Default    | Notes                           |
-| ------------- | -------- | -------- | ---------- | ------------------------------- |
-| `_id`         | ObjectId | auto     |            |                                 |
-| `checklistId` | ObjectId | yes      |            | Ref → `checklists`              |
-| `label`       | String   | yes      |            | Max 200 chars                   |
-| `isChecked`   | Boolean  | yes      | `false`    |                                 |
-| `checkedBy`   | ObjectId | no       |            | Ref → `users`. Set when checked |
-| `checkedAt`   | Date     | no       |            | Set when checked                |
-| `position`    | Number   | yes      |            | Ordering within the checklist   |
-| `createdAt`   | Date     | auto     | `Date.now` |                                 |
+| Field | Type | Required | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `_id` | ObjectId | auto | | |
+| `checklistId` | ObjectId | yes | | Ref → `checklists` |
+| `label` | String | yes | | Max 200 |
+| `isChecked` | Boolean | no | `false` | |
+| `checkedBy` | ObjectId | no | `null` | Ref → `users` |
+| `checkedAt` | Date | no | `null` | |
+| `position` | Number | yes | | Order inside the checklist |
+| `createdAt` | Date | auto | | |
+| `updatedAt` | Date | auto | | |
 
 **Indexes:**
+
 | Index | Type | Rationale |
-|--------------------------------------|----------|---------------------------------------|
-| `{ checklistId: 1, position: 1 }` | Compound | "All items for this checklist, ordered"|
+| --- | --- | --- |
+| `{ checklistId: 1, position: 1 }` | Compound | Items for a checklist, ordered |
 
-**Design decisions:**
-
-- `checkedBy` and `checkedAt` are set together atomically when a user checks an item, and both cleared when unchecked. This gives visibility into "who packed what."
+`checkedBy` and `checkedAt` are written together and cleared together. The trip cascade deletes these through the checklist IDs because they do not carry `tripId`.
 
 ---
 
 ## 10. Files
 
-Metadata for files uploaded to Cloudinary. The actual binary lives in Cloudinary; MongoDB only stores the reference.
+Cloudinary metadata. The binary lives in Cloudinary; MongoDB stores the reference.
 
-| Field           | Type     | Required | Default    | Notes                      |
-| --------------- | -------- | -------- | ---------- | -------------------------- |
-| `_id`           | ObjectId | auto     |            |                            |
-| `tripId`        | ObjectId | yes      |            | Ref → `trips`              |
-| `filename`      | String   | yes      |            | Cloudinary public_id       |
-| `originalName`  | String   | yes      |            | User's original filename   |
-| `mimeType`      | String   | yes      |            | Server-validated MIME type |
-| `sizeBytes`     | Number   | yes      |            |                            |
-| `cloudinaryId`  | String   | yes      |            | Cloudinary asset public_id |
-| `cloudinaryUrl` | String   | yes      |            | Secure delivery URL        |
-| `uploadedBy`    | ObjectId | yes      |            | Ref → `users`              |
-| `createdAt`     | Date     | auto     | `Date.now` |                            |
+| Field | Type | Required | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `_id` | ObjectId | auto | | |
+| `tripId` | ObjectId | yes | | Ref → `trips` |
+| `filename` | String | yes | | Cloudinary public ID |
+| `originalName` | String | yes | | User's filename |
+| `mimeType` | String | yes | | Server-validated |
+| `sizeBytes` | Number | yes | | |
+| `cloudinaryId` | String | yes | | Cloudinary asset ID |
+| `cloudinaryUrl` | String | yes | | Secure delivery URL |
+| `resourceType` | String | yes | `"image"` | Enum: `image`, `video`, `raw`. Needed when deleting |
+| `uploadedBy` | ObjectId | yes | | Ref → `users` |
+| `createdAt` | Date | auto | | |
+| `updatedAt` | Date | auto | | |
 
 **Indexes:**
+
 | Index | Type | Rationale |
-|------------------|--------|------------------------------------------|
-| `{ tripId: 1 }` | Normal | "All files for this trip" |
+| --- | --- | --- |
+| `{ tripId: 1 }` | Normal | All files for a trip |
 
-**Design decisions:**
-
-- MIME type is validated server-side, never trusting the file extension. The upload flow is: client sends file to Express, Express validates and uploads to Cloudinary, then stores the metadata here.
-- When a file document is deleted, the server must also call `cloudinary.uploader.destroy()` to clean up the remote asset.
+Deleting a file calls `cloudinary.uploader.destroy()` with the stored `resourceType` first, then removes the Mongo document. If Cloudinary reports anything other than `ok` or `not found`, the delete throws and the document stays, so the two do not drift silently. On trip deletion the database cascade commits first, then Cloudinary cleanup runs; a failed cleanup is logged, not rolled back.
 
 ---
 
 ## 11. Reservations
 
-Manual entries for flights, hotels, restaurants, etc. Not synced from any external system.
+Manually entered flights, hotels and other bookings. Not synced from providers.
 
-| Field                | Type     | Required | Default    | Notes                                                                    |
-| -------------------- | -------- | -------- | ---------- | ------------------------------------------------------------------------ |
-| `_id`                | ObjectId | auto     |            |                                                                          |
-| `tripId`             | ObjectId | yes      |            | Ref → `trips`                                                            |
-| `type`               | String   | yes      |            | Enum: `flight`, `hotel`, `car_rental`, `restaurant`, `activity`, `other` |
-| `title`              | String   | yes      |            | Max 200 chars                                                            |
-| `confirmationNumber` | String   | no       | `""`       | Displayed in monospace (JetBrains Mono)                                  |
-| `provider`           | String   | no       | `""`       | Airline name, hotel chain, etc.                                          |
-| `datetime`           | Date     | no       |            | Check-in time, flight departure, etc.                                    |
-| `notes`              | String   | no       | `""`       |                                                                          |
-| `fileId`             | ObjectId | no       |            | Ref → `files`. Optional attachment (e.g., booking confirmation PDF)      |
-| `createdBy`          | ObjectId | yes      |            | Ref → `users`                                                            |
-| `createdAt`          | Date     | auto     | `Date.now` |                                                                          |
-| `updatedAt`          | Date     | auto     | `Date.now` |                                                                          |
+| Field | Type | Required | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `_id` | ObjectId | auto | | |
+| `tripId` | ObjectId | yes | | Ref → `trips` |
+| `type` | String | yes | | Enum: `flight`, `hotel`, `car_rental`, `restaurant`, `activity`, `other` |
+| `title` | String | yes | | Max 200 |
+| `confirmationNumber` | String | no | `""` | Shown in JetBrains Mono |
+| `provider` | String | no | `""` | Airline, hotel chain, etc. |
+| `datetime` | Date | no | | Flight or check-in time |
+| `notes` | String | no | `""` | |
+| `fileId` | ObjectId | no | `null` | Ref → `files` |
+| `status` | String | no | `"confirmed"` | Enum: `confirmed`, `pending` |
+| `createdBy` | ObjectId | yes | | Ref → `users` |
+| `createdAt` | Date | auto | | |
+| `updatedAt` | Date | auto | | |
 
 **Indexes:**
+
 | Index | Type | Rationale |
-|------------------|--------|----------------------------------------------|
-| `{ tripId: 1 }` | Normal | "All reservations for this trip" |
+| --- | --- | --- |
+| `{ tripId: 1 }` | Normal | All reservations for a trip |
+
+Confirmed reservations are part of the MCP update staleness check. Changing one after a proposal was prepared forces a fresh review.
 
 ---
 
 ## 12. Budget Settings
 
-One-to-one with a trip. Stores the overall budget configuration.
+One document per trip. It stores the total budget only; amounts are plain numbers and the UI formats them in INR.
 
-| Field         | Type     | Required | Default    | Notes                 |
-| ------------- | -------- | -------- | ---------- | --------------------- |
-| `_id`         | ObjectId | auto     |            |                       |
-| `tripId`      | ObjectId | yes      |            | Ref → `trips`. Unique |
-| `totalBudget` | Number   | yes      |            | Total planned budget  |
-| `currency`    | String   | yes      | `"INR"`    | ISO 4217 code         |
-| `createdAt`   | Date     | auto     | `Date.now` |                       |
-| `updatedAt`   | Date     | auto     | `Date.now` |                       |
+| Field | Type | Required | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `_id` | ObjectId | auto | | |
+| `tripId` | ObjectId | yes | | Ref → `trips`. Unique |
+| `totalBudget` | Number | yes | | |
+| `createdAt` | Date | auto | | |
+| `updatedAt` | Date | auto | | |
 
 **Indexes:**
+
 | Index | Type | Rationale |
-|------------------|--------|------------------------------------------|
-| `{ tripId: 1 }` | Unique | Enforces one budget config per trip |
+| --- | --- | --- |
+| `{ tripId: 1 }` | Unique | One budget per trip |
 
 ---
 
 ## 13. Expenses
 
-Individual expense entries tracked against the budget.
+Ledger entries for money spent on the trip.
 
-| Field         | Type     | Required | Default    | Notes                                                                        |
-| ------------- | -------- | -------- | ---------- | ---------------------------------------------------------------------------- |
-| `_id`         | ObjectId | auto     |            |                                                                              |
-| `tripId`      | ObjectId | yes      |            | Ref → `trips`                                                                |
-| `description` | String   | yes      |            | Max 200 chars                                                                |
-| `amount`      | Number   | yes      |            | Always positive. In the currency defined in budget settings                  |
-| `currency`    | String   | no       |            | Override if different from budget's default                                  |
-| `category`    | String   | yes      |            | Enum: `accommodation`, `food`, `transport`, `activities`, `shopping`, `misc` |
-| `paidBy`      | ObjectId | yes      |            | Ref → `users`. Who actually paid                                             |
-| `date`        | Date     | no       |            | When the expense occurred                                                    |
-| `activityId`  | ObjectId | no       |            | Ref → `activities`. Links expense to a specific activity                     |
-| `createdBy`   | ObjectId | yes      |            | Ref → `users`. Who logged this entry                                         |
-| `createdAt`   | Date     | auto     | `Date.now` |                                                                              |
-| `updatedAt`   | Date     | auto     | `Date.now` |                                                                              |
+| Field | Type | Required | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `_id` | ObjectId | auto | | |
+| `tripId` | ObjectId | yes | | Ref → `trips` |
+| `description` | String | yes | | Max 200 |
+| `amount` | Number | yes | | Min 0 |
+| `category` | String | yes | | Enum: `accommodation`, `food`, `transport`, `activities`, `shopping`, `misc` |
+| `paidBy` | ObjectId | yes | | Ref → `users` |
+| `splitAmong` | Array | no | | User IDs sharing the expense |
+| `date` | Date | no | | When the expense occurred |
+| `activityId` | ObjectId | no | `null` | Ref → `activities` |
+| `fileId` | ObjectId | no | `null` | Ref → `files` |
+| `createdBy` | ObjectId | yes | | Ref → `users` |
+| `createdAt` | Date | auto | | |
+| `updatedAt` | Date | auto | | |
 
 **Indexes:**
+
 | Index | Type | Rationale |
-|------------------------------|----------|----------------------------------------------------------------|
-| `{ tripId: 1, category: 1 }` | Compound | Budget summary aggregation: group expenses by category per trip |
-| `{ tripId: 1, paidBy: 1 }` | Compound | "How much did each person spend?" query |
+| --- | --- | --- |
+| `{ tripId: 1, category: 1 }` | Compound | Category breakdown |
+| `{ tripId: 1, paidBy: 1 }` | Compound | Per-person totals |
+
+There is no `currency` field. A settlement or expense is a number in the same unit for the whole trip; the client formats INR.
+
+---
+
+## 14. Settlements
+
+Records of a debt being paid back. The balance matrix folds these in with expenses.
+
+| Field | Type | Required | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `_id` | ObjectId | auto | | |
+| `tripId` | ObjectId | yes | | Ref → `trips` |
+| `fromUserId` | ObjectId | yes | | Ref → `users`. Who paid |
+| `toUserId` | ObjectId | yes | | Ref → `users`. Who received |
+| `amount` | Number | yes | | Min 0 |
+| `createdBy` | ObjectId | no | | Ref → `users`. Optional for rows created before this field |
+| `createdAt` | Date | auto | | |
+| `updatedAt` | Date | auto | | |
+
+**Indexes:**
+
+| Index | Type | Rationale |
+| --- | --- | --- |
+| `{ tripId: 1 }` | Normal | All settlements for a trip |
+| `{ tripId: 1, fromUserId: 1, toUserId: 1 }` | Compound | Pair lookup while calculating balances |
+
+Settlements are deleted when the trip is deleted. Deleting one restores the balance because the matrix reads both expenses and settlements on each request.
+
+---
+
+## 15. Polls
+
+Group decisions. Options and their votes are embedded in the poll.
+
+| Field | Type | Required | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `_id` | ObjectId | auto | | |
+| `tripId` | ObjectId | yes | | Ref → `trips` |
+| `question` | String | yes | | Max 500 |
+| `options` | Array | yes | | 2–10 enforced by the API |
+| `options[].text` | String | yes | | Max 200 |
+| `options[].votes` | ObjectId[] | no | `[]` | Ref → `users` |
+| `status` | String | yes | `"open"` | Enum: `open`, `closed` |
+| `winningOptionId` | ObjectId | no | | Set when closed |
+| `createdBy` | ObjectId | yes | | Ref → `users` |
+| `createdAt` | Date | auto | | |
+| `updatedAt` | Date | auto | | |
+
+**Indexes:**
+
+| Index | Type | Rationale |
+| --- | --- | --- |
+| `{ tripId: 1 }` | Normal | Trip lookup |
+| `{ tripId: 1, createdAt: -1 }` | Compound | Newest polls first |
+
+Votes are `ObjectId` references, not strings. Embedding keeps a full poll read to one document. Closing a poll sets `status` and `winningOptionId`; the API defaults the winner to the leading option but accepts an override.
+
+---
+
+## 16. Notifications
+
+In-app notifications with a 90-day TTL.
+
+| Field | Type | Required | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `_id` | ObjectId | auto | | |
+| `userId` | ObjectId | yes | | Ref → `users`. Recipient |
+| `tripId` | ObjectId | yes | | Ref → `trips` |
+| `type` | String | yes | | See the list below |
+| `actorId` | ObjectId | yes | | Ref → `users`. Who triggered it |
+| `message` | String | yes | | Max 500 |
+| `metadata` | Mixed | no | `{}` | Event-specific payload |
+| `isRead` | Boolean | no | `false` | |
+| `createdAt` | Date | no | `Date.now` | TTL: 90 days (`expires: 7776000`) |
+
+There is no `updatedAt`. The schema sets `timestamps: false`.
+
+**Indexes:**
+
+| Index | Type | Rationale |
+| --- | --- | --- |
+| `{ userId: 1 }` | Normal | Declared on the field |
+| `{ tripId: 1 }` | Normal | Declared on the field |
+| `{ isRead: 1 }` | Normal | Declared on the field |
+| `{ createdAt: 1 }` | TTL | Auto-delete after 90 days |
+| `{ userId: 1, isRead: 1, createdAt: -1 }` | Compound | Inbox, unread first |
+| `{ tripId: 1, createdAt: -1 }` | Compound | Trip activity |
+| `{ userId: 1, tripId: 1, createdAt: -1 }` | Compound | One user's notifications for one trip |
+
+**Types:**
+
+`ownership_transfer_requested`, `ownership_transfer_declined`, `ownership_transferred`, `member_left`, `member_invited`, `comment_created`, `expense_added`, `role_changed`, `activity_updated`, `reservation_added`, `trip_updated`, `poll_created`.
+
+Events are emitted by services and consumed by `notification.service.ts` through a typed EventEmitter. The client polls the inbox every 10 seconds.
+
+---
+
+## 17. Trip Change Proposals
+
+Short-lived drafts created by MCP clients. The traveler approves a proposal on a signed-in Tabi page; the agent then applies it. This collection is what keeps an agent from writing to a trip on its own authority.
+
+| Field | Type | Required | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `_id` | ObjectId | auto | | |
+| `userId` | ObjectId | yes | | Ref → `users`. The traveler who requested it |
+| `action` | String | yes | `"create"` | Enum: `create`, `update`, `delete` |
+| `targetTripId` | ObjectId | no | | Ref → `trips`. Required for update and delete |
+| `payload` | Mixed | yes | | Immutable. The exact intended change |
+| `previewSnapshot` | Mixed | no | | Immutable. Preview plus impact summary |
+| `expiresAt` | Date | yes | | Approval deadline |
+| `purgeAt` | Date | no | | TTL. Unset once applied so the receipt survives |
+| `approvedAt` | Date | no | | Set on the Tabi approval page |
+| `appliedAt` | Date | no | | Set after a successful write |
+| `tripId` | ObjectId | no | | Ref → `trips`. The created or updated trip |
+
+**Indexes:**
+
+| Index | Type | Rationale |
+| --- | --- | --- |
+| `{ purgeAt: 1 }` | TTL, `expireAfterSeconds: 0` | Deletes unapplied drafts at expiry |
+
+**Design decisions:**
+
+- `payload` and `previewSnapshot` are immutable. The approval page shows exactly what the agent prepared.
+- Applying re-reads the trip, its budget estimate and its confirmed reservations. If any changed after approval, the proposal is rejected and a fresh one is required.
+- Applying is idempotent. `appliedAt` and `tripId` let a retried tool call return the same result instead of writing twice.
+- The trip cascade does not delete proposals. They are receipts, and they expire through `purgeAt` when the change was never applied.
 
 ---
 
@@ -396,95 +575,64 @@ Individual expense entries tracked against the budget.
 
 ### Soft Deletes vs Hard Deletes
 
-All deletes are **hard deletes** for this project. Rationale:
-
-- Hackathon scope: soft deletes add complexity (filtering `deletedAt: null` everywhere, cascading soft-delete logic).
-- Trip deletion cascades: when a trip is deleted, all related documents (members, days, activities, comments, checklists, items, files, reservations, budget, expenses) are also deleted via application-level cascade in the service layer.
+All deletes are hard deletes. Soft deletes would add `deletedAt: null` filters to every query and a second cascade path, which this scope does not justify.
 
 ### Timestamps
 
-All collections use Mongoose's `timestamps: true` option, which auto-manages `createdAt` and `updatedAt`. Some collections don't logically need `updatedAt` (e.g., `days`, `checklist_items`), but the overhead is negligible and consistency is more valuable.
+Most schemas use `timestamps: true`. `notifications` opts out and manages `createdAt` itself for the TTL. `tripchangeproposals` has no timestamps; its lifecycle fields (`expiresAt`, `approvedAt`, `appliedAt`) say more than `updatedAt` would.
 
 ### Cascading Deletions
 
-When a **trip** is deleted, the following must be cleaned up (order doesn't matter since there are no foreign key constraints in MongoDB):
+Deleting a trip runs `deleteTripCascadeInSession` inside a transaction. Order does not matter for referential integrity, but every write shares one session and runs sequentially because the driver does not support parallel operations on a single session.
 
 ```
-trip_members     WHERE tripId = ?
-pending_invites  WHERE tripId = ?
-days             WHERE tripId = ?
-activities       WHERE tripId = ?
-comments         WHERE tripId = ?
-checklists       WHERE tripId = ?
-checklist_items  WHERE checklistId IN (SELECT _id FROM checklists WHERE tripId = ?)
-files            WHERE tripId = ?  (+ Cloudinary cleanup for each)
-reservations     WHERE tripId = ?
-budget_settings  WHERE tripId = ?
-expenses         WHERE tripId = ?
-notifications    WHERE tripId = ?
+tripmembers        WHERE tripId = ?
+pendinginvites     WHERE tripId = ?
+days               WHERE tripId = ?
+activities         WHERE tripId = ?
+comments           WHERE tripId = ?
+checklists         WHERE tripId = ?
+files              WHERE tripId = ?
+reservations       WHERE tripId = ?
+budgetsettings     WHERE tripId = ?
+expenses           WHERE tripId = ?
+settlements        WHERE tripId = ?
+polls              WHERE tripId = ?
+notifications      WHERE tripId = ?
+checklistitems     WHERE checklistId IN (checklists for the trip)
+trips              WHERE _id = ?
 ```
 
-This is implemented as a service-layer function (`deleteTripCascade`) that runs all deletions. Mongoose middleware (`pre('deleteOne')`) could also work, but explicit service-layer logic is more testable and transparent.
+Two follow-ups run after the transaction commits: Cloudinary deletion for file assets and the cover image, and nothing for proposals. Proposal receipts stay until their own TTL.
 
----
+### When a Trip's Dates Shrink
 
-## 15. Notifications
-
-In-app notification system supporting multiple event types with automatic 90-day expiry.
-
-| Field       | Type     | Required | Default    | Notes                                     |
-| ----------- | -------- | -------- | ---------- | ----------------------------------------- |
-| `_id`       | ObjectId | auto     |            | Mongoose default                          |
-| `userId`    | ObjectId | yes      |            | Ref: User - who receives the notification |
-| `tripId`    | ObjectId | yes      |            | Ref: Trip - context trip                  |
-| `type`      | String   | yes      |            | Enum: notification type                   |
-| `actorId`   | ObjectId | yes      |            | Ref: User - who triggered the event       |
-| `message`   | String   | yes      |            | Human-readable notification message       |
-| `metadata`  | Mixed    | no       | `{}`       | Event-specific data (JSON object)         |
-| `isRead`    | Boolean  | no       | `false`    | Read/unread status                        |
-| `createdAt` | Date     | auto     | `Date.now` | TTL: expires after 90 days                |
-
-**Indexes:**
-| Index | Type | Rationale |
-|----------------------------------------|--------|-------------------------------------------------------|
-| `{ userId: 1, isRead: 1, createdAt: -1 }` | Compound | Primary query: get user's notifications sorted by date |
-| `{ tripId: 1, createdAt: -1 }` | Compound | Trip-specific notifications |
-| `{ userId: 1, tripId: 1, createdAt: -1 }` | Compound | User notifications for specific trip |
-
-**Notification Types:**
-
-- `ownership_transferred` - Trip ownership changed
-- `member_left` - Member left the trip
-- `member_invited` - New member invited
-- `comment_created` - New comment added
-- `expense_added` - New expense logged
-- `role_changed` - Member role updated
-- `activity_updated` - Activity modified
-- `reservation_added` - New reservation
-- `trip_updated` - Trip details changed
-
-**TTL Expiry:** Documents automatically deleted after 90 days via MongoDB TTL index on `createdAt`.
-
-**Event-Driven Architecture:**
-Notifications are created via application events using Node.js EventEmitter. Services emit events (e.g., `'ownership.transferred'`) and the notification service listens to create appropriate notification records.
+`updateTrip` removes days outside the new range, deletes their activities, deletes comments on those days and activities, and nulls `expense.activityId` for removed activities. It also pulls matching entries from `planning.itinerary` so research does not point at deleted days. The whole set of writes shares one transaction session and runs sequentially.
 
 ### Query Access Patterns Summary
 
-| Query                                  | Collection(s)     | Index Used                                  |
-| -------------------------------------- | ----------------- | ------------------------------------------- |
-| Get user by Clerk ID (auth middleware) | `users`           | `{ clerkId: 1 }`                            |
-| Dashboard: my trips                    | `trip_members`    | `{ userId: 1, status: 1 }`                  |
-| Permission check: is user in trip?     | `trip_members`    | `{ tripId: 1, userId: 1 }`                  |
-| Get all days for a trip                | `days`            | `{ tripId: 1, date: 1 }`                    |
-| Get activities for a day               | `activities`      | `{ dayId: 1, position: 1 }`                 |
-| Get comments for a target              | `comments`        | `{ tripId: 1, targetType: 1, targetId: 1 }` |
-| Budget summary by category             | `expenses`        | `{ tripId: 1, category: 1 }`                |
-| Accept invite by token                 | `pending_invites` | `{ token: 1 }`                              |
-| Find user by email (invite resolution) | `users`           | `{ email: 1 }`                              |
-| Get user notifications (unread first)  | `notifications`   | `{ userId: 1, isRead: 1, createdAt: -1 }`   |
-| Get unread notification count          | `notifications`   | `{ userId: 1, isRead: 1 }`                  |
-| Get trip-specific notifications        | `notifications`   | `{ tripId: 1, createdAt: -1 }`              |
+| Query | Collection | Index |
+| --- | --- | --- |
+| User by Clerk ID | `users` | `{ clerkId: 1 }` |
+| Dashboard: my trips | `tripmembers` | `{ userId: 1, status: 1 }` |
+| Permission check | `tripmembers` | `{ tripId: 1, userId: 1 }` |
+| Pending transfer guard | `tripmembers` | partial unique `{ tripId: 1 }` |
+| Days for a trip | `days` | `{ tripId: 1, date: 1 }` |
+| Activities for a day | `activities` | `{ dayId: 1, position: 1 }` |
+| Comments on a target | `comments` | `{ tripId: 1, targetType: 1, targetId: 1 }` |
+| Budget by category | `expenses` | `{ tripId: 1, category: 1 }` |
+| Per-person spend | `expenses` | `{ tripId: 1, paidBy: 1 }` |
+| Balances with settlements | `settlements` | `{ tripId: 1 }` |
+| Accept invite | `pendinginvites` | `{ token: 1 }` |
+| User by email | `users` | `{ email: 1 }` |
+| Inbox, unread first | `notifications` | `{ userId: 1, isRead: 1, createdAt: -1 }` |
+| Unread count | `notifications` | `{ userId: 1, isRead: 1, createdAt: -1 }` |
+| Trip notifications | `notifications` | `{ tripId: 1, createdAt: -1 }` |
+| Discover newest | `trips` | `{ isPublic: 1, createdAt: -1 }` |
+| Discover by destination | `trips` | `{ isPublic: 1, destination: 1 }` |
+| Discover by tag | `trips` | `{ isPublic: 1, tags: 1 }` |
+| Proposal lookup | `tripchangeproposals` | `_id` plus TTL on `{ purgeAt: 1 }` |
 
 ### Collection Count
 
-**15 collections** total: `users`, `trips`, `trip_members`, `pending_invites`, `days`, `activities`, `comments`, `checklists`, `checklist_items`, `files`, `reservations`, `budget_settings`, `expenses`, `settlements`, `notifications`.
+**17 collections:** `users`, `trips`, `tripmembers`, `pendinginvites`, `days`, `activities`, `comments`, `checklists`, `checklistitems`, `files`, `reservations`, `budgetsettings`, `expenses`, `settlements`, `polls`, `notifications`, `tripchangeproposals`.

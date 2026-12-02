@@ -1,6 +1,6 @@
 # System Architecture
 
-> Tabi is a collaborative trip planning platform built with the MERN stack.
+> Last updated: 2026-12-02. Tabi is a collaborative trip planning platform built with the MERN stack.
 
 ---
 
@@ -12,13 +12,18 @@ graph LR
         A[Next.js 16<br/>App Router]
     end
 
+    subgraph Agents
+        M[MCP clients<br/>Codex, OpenCode]
+    end
+
     subgraph External
         B[Clerk]
         C[Cloudinary]
     end
 
     subgraph Server
-        D[Express API<br/>Node.js Runtime]
+        D[Express API<br/>Node.js runtime]
+        N[MCP route<br/>/mcp]
     end
 
     subgraph Database
@@ -27,6 +32,8 @@ graph LR
 
     A -- "REST + Bearer JWT" --> D
     A -- "Auth UI + Session" --> B
+    M -- "Streamable HTTP<br/>Clerk OAuth token" --> N
+    N --> D
     B -- "Webhook<br/>user.created / user.updated" --> D
     D -- "Mongoose" --> E
     D -- "SDK upload/delete" --> C
@@ -36,13 +43,16 @@ graph LR
 **Three deployable units:**
 
 1. **Client** (Next.js on Hostinger KVM2) handles rendering, routing, and client-side state.
-2. **Server** (Express on Hostinger KVM2 with Node.js runtime) handles business logic, data access, and file uploads.
+2. **Server** (Express on Hostinger KVM2 with Node.js runtime) handles business logic, data access, file uploads, and the MCP endpoint.
 3. **Database** (MongoDB Atlas M0) stores all application data.
 
-Two external services are integrated:
+Three external services are integrated:
 
-- **Clerk** owns authentication entirely. The client uses Clerk's UI components and session management. The server verifies JWTs.
+- **Clerk** owns authentication entirely. The client uses Clerk's UI components and session management. The server verifies JWTs and MCP OAuth tokens.
 - **Cloudinary** handles media storage. Files go client → server → Cloudinary, never client → Cloudinary directly.
+- **Resend** sends invite email. Without `RESEND_API_KEY`, the server logs the email instead of sending it.
+
+MCP clients are not a deployable unit. They connect to the server and act as the signed-in traveler. Every write goes through a proposal that the traveler approves in the Tabi UI.
 
 ---
 
@@ -89,6 +99,18 @@ The MERN stack constraint mandates MongoDB. But even without the constraint:
 
 **Trade-off accepted:** Vendor lock-in on authentication. If Clerk's free tier (10k MAU) is exceeded, there's a cost. But for a hackathon project, this is a non-concern.
 
+### Why MCP (not a bespoke CLI or API keys)
+
+Trip planning is a good fit for an agent: it needs web research, cost estimates, and several writes that depend on each other. MCP gives any compatible client the same tool surface without Tabi shipping a client-specific integration.
+
+The constraint was trust. An agent token must not be able to change a trip on its own. The design splits read from write:
+
+- Read tools run with the traveler's OAuth identity.
+- Write tools create a `TripChangeProposal`, return an approval URL, and do nothing until the traveler approves on a signed-in page.
+- Applying re-reads the data the preview depended on. If the trip, its cost estimate, or a confirmed reservation changed, the apply fails and asks for a new proposal.
+
+**Trade-off accepted:** The flow takes two calls and one browser step. That friction is the point. Clerk OAuth machinery and the proposal state machine are more code than a shared API key, but an API key would let any agent edit a trip silently.
+
 ---
 
 ## Request Lifecycle
@@ -108,18 +130,19 @@ sequenceDiagram
     CL-->>C: JWT
     C->>E: GET /api/v1/trips/:id/days<br/>Authorization: Bearer JWT
 
-    E->>MW: 1. helmet()
-    MW->>MW: 2. hpp()
-    MW->>MW: 3. cors()
-    MW->>MW: 4. express.json()
-    MW->>MW: 5. clerkMiddleware()
-    Note over MW: Verifies JWT, attaches auth object
-    MW->>MW: 6. requireAuth
-    Note over MW: Rejects if no valid session
-    MW->>MW: 7. resolveDbUser
-    Note over MW: Looks up users by clerkId,<br/>attaches req.user with dbId
-    MW->>MW: 8. requireMembership
-    Note over MW: Checks trip_members for tripId + userId,<br/>returns 404 if not a member
+    E->>MW: 1. httpLogger
+    MW->>MW: 2. helmet()
+    MW->>MW: 3. hpp()
+    MW->>MW: 4. cors()
+    MW->>MW: 5. clerkAuth (clerkMiddleware)
+    Note over MW: Verifies the Clerk session and attaches auth state
+    MW->>MW: 6. express.json()
+    MW->>MW: 7. requireAuthentication
+    Note over MW: 401 when there is no active session
+    MW->>MW: 8. resolveDbUser
+    Note over MW: Looks up users by clerkId, attaches req.dbUserId
+    MW->>MW: 9. requireMembership
+    Note over MW: Checks tripmembers, returns 403 when the user is not a member
 
     MW->>S: Controller calls Service
     S->>DB: Mongoose query
@@ -130,20 +153,23 @@ sequenceDiagram
 
 ### Middleware Stack
 
-| Order | Middleware           | Scope  | Purpose                                                       |
-| ----- | -------------------- | ------ | ------------------------------------------------------------- |
-| 1     | `helmet()`           | Global | Security headers (CSP, HSTS, X-Frame-Options, etc.)           |
-| 2     | `hpp()`              | Global | Prevents HTTP Parameter Pollution                             |
-| 3     | `cors()`             | Global | Restricts origins to `CLIENT_URL`                             |
-| 4     | `express.json()`     | Global | Parses JSON body, 10MB limit                                  |
-| 5     | `clerkMiddleware()`  | Global | Verifies Clerk JWT on every request                           |
-| 6     | `requireAuth`        | Route  | Rejects unauthenticated requests                              |
-| 7     | `resolveDbUser`      | Route  | Maps `clerkId` → internal `userId` on `req.user`              |
-| 8     | `requireMembership`  | Route  | Checks `trip_members` for access. Returns 403 if not a member |
-| 9     | `requireRole(roles)` | Route  | Further restricts to specific roles (owner, editor)           |
-| 10    | `validate(schema)`   | Route  | Zod validation on `req.body`                                  |
+| Order | Middleware | Scope | Purpose |
+| --- | --- | --- | --- |
+| 1 | `httpLogger` | Global | Pino request logs with method, path, status, duration |
+| 2 | `helmet()` | Global | Security headers (CSP, HSTS, X-Frame-Options, etc.) |
+| 3 | `hpp()` | Global | Prevents HTTP parameter pollution |
+| 4 | `cors()` | Global | Restricts origins to `CLIENT_URL` |
+| 5 | `clerkAuth` (`clerkMiddleware()`) | Global | Verifies the Clerk session on every request |
+| 6 | `express.json()` | Global | Parses JSON, 10 MB limit. The Clerk webhook route is mounted before this with `express.raw()` |
+| 7 | `requireAuthentication` | Route | 401 when there is no active session |
+| 8 | `resolveDbUser` | Route | Maps `clerkId` → internal `userId` on `req.dbUserId` |
+| 9 | `requireMembership` | Route | Checks `tripmembers` for access. Returns 403 if not a member |
+| 10 | `requireRole(roles)` | Route | Restricts to specific roles (owner, editor) |
+| 11 | `validate(schema)` | Route | Zod validation on `req.body` |
 
-Middleware 1-5 runs on every request. Middleware 6-10 is applied per-route as needed.
+The health route and the dev-only MCP router are mounted before `clerkAuth`. `/mcp` authenticates itself with a Clerk OAuth token and audience check; it does not use session auth. The webhook route is mounted before `express.json()` because Svix verifies the raw body.
+
+Middleware 1-6 runs on every request. Middleware 7-11 is applied per route as needed.
 
 ---
 
@@ -157,7 +183,8 @@ controllers/   → Request/response handling. Validates, calls service, formats 
 services/      → Business logic. All DB operations, validations, orchestration.
 models/        → Mongoose schemas and model definitions.
 middleware/    → Auth, permissions, validation, error handling.
-lib/           → Utility modules (db connection, cloudinary config).
+mcp/           → MCP router and tool registration. Calls the same services as REST.
+lib/           → Utility modules (db connection, Cloudinary, logger, env, errors).
 ```
 
 **Rules:**
@@ -165,7 +192,8 @@ lib/           → Utility modules (db connection, cloudinary config).
 - Routes never touch the database directly.
 - Controllers never import Mongoose models directly.
 - Services are the only layer that interacts with models.
-- A service function can call other service functions (e.g., `deleteTripCascade` calls `deleteAllTripMembers`, `deleteAllDays`, etc.).
+- A service function can call other service functions (e.g., `deleteTripCascade` calls `deleteTripCascadeInSession`, then `destroyTripCloudinaryAssets`).
+- MCP tools call services, not controllers. They do not duplicate business logic.
 
 ### Error Handling Strategy
 
@@ -178,10 +206,30 @@ Controller catches service errors
 
 Service throws typed errors:
   → NotFoundError (404)
-  → ForbiddenError (403 or 404 depending on context)
+  → ForbiddenError (403)
   → ValidationError (400)
   → ConflictError (409, e.g., duplicate invite)
+  → UnauthorizedError (401)
+  → LimitExceededError (422)
 ```
+
+### Transactions
+
+Writes that touch several collections run in a Mongo transaction: trip creation, date reconciliation, the delete cascade, ownership transfer, and applying an MCP proposal. The dev Mongo is a single-node replica set for this reason; a standalone `mongod` rejects sessions.
+
+Every operation inside a transaction shares one session and runs sequentially. `Promise.all` on one session looks tempting and fails at runtime, so the cascade helpers await each write in order.
+
+### MCP Request Path
+
+MCP requests do not pass through `requireAuthentication` or `requireMembership`. `createMcpRouter` handles them:
+
+1. Rejects a request whose `Origin` does not match the MCP resource.
+2. Authenticates the bearer token with `clerkClient.authenticateRequest`, accepting only `oauth_token`, with the MCP URL as audience and no clock skew.
+3. Checks the token issuer or opaque-token prefix against the Clerk development instance.
+4. Requires the `profile` scope.
+5. Serves `POST /mcp` only, with a fresh `McpServer` and a streamable HTTP transport per request.
+
+The route is mounted only when `NODE_ENV !== "production"` and `MCP_ENABLED === "true"`. The router also refuses production Clerk keys and non-loopback HTTP URLs, so the current gate is deliberate until the production HTTPS resource URL exists.
 
 ### File Upload Flow
 
@@ -276,10 +324,12 @@ There is no custom token table, no refresh token logic, no session storage on th
 
 Two layers:
 
-1. **Membership check** (`requireMembership`): "Is this user a member of this trip?" Returns **404** (not 403) to avoid leaking trip existence.
+1. **Membership check** (`requireMembership`): "Is this user a member of this trip?" Returns **403** when the user is authenticated but not a member.
 2. **Role check** (`requireRole`): "Does this member have the right role?" Applied on routes that require specific permissions (e.g., only owners can delete trips).
 
 The permissions matrix from the PRD is enforced at the middleware level, not just hidden in the UI. This means even if someone crafts a direct API call, they can't bypass role restrictions.
+
+A 404 is reserved for a resource that is genuinely missing, including a URL param that fails MongoDB's ObjectId cast. The `requireMembership` middleware catches `CastError` and returns 404.
 
 ### Input Validation
 
@@ -323,10 +373,16 @@ graph LR
 | Service  | Platform       | Why this platform                                |
 | -------- | -------------- | ------------------------------------------------ |
 | Client   | Hostinger KVM2 | Next.js frontend, co-located with API server     |
-| Server   | Hostinger KVM2 | Persistent Node.js process, low cost             |
+| Server   | Hostinger KVM2 | PM2-managed Node.js process, low cost            |
+| Proxy    | nginx          | TLS, HTTP/2, one domain for the client and `/api` |
 | Database | MongoDB Atlas  | Free M0 cluster, managed backups, Atlas UI       |
 | Auth     | Clerk          | Managed auth with generous free tier (10k MAU)   |
 | Media    | Cloudinary     | Free tier (25GB), built-in image transformations |
+| Email    | Resend         | Invite email; optional in local development      |
+
+The client rewrites `/api/:path*` to the Express server through `API_URL`. nginx terminates TLS and routes the public hostname. PM2 runs `dist/server/index.js` with `--env-file-if-exists=.env` from `server/`, restarts on memory pressure, and writes rotated logs under `logs/`. `compose.yaml` is the local stack only: it builds both apps and runs Mongo as a replica set, with file sync into the containers.
+
+MCP is not exposed in production yet. The route stays behind `MCP_ENABLED` and the non-production check until the HTTPS resource URL and Clerk production OAuth consent are verified.
 
 ### Environment Variable Separation
 
@@ -340,19 +396,25 @@ Each deployment target has its own set of environment variables. The server and 
 
 ## Testing Strategy
 
+Both packages use Vitest. The server suite is 20 files and 401 tests; the client suite is 8 files and 29 tests.
+
 ### Server Testing
 
-| Layer         | Tool                  | What it tests                              |
-| ------------- | --------------------- | ------------------------------------------ |
-| Integration   | Vitest + Supertest    | Full request lifecycle (middleware → DB)   |
-| Database      | mongodb-memory-server | In-memory MongoDB for fast, isolated tests |
-| Unit (future) | Vitest                | Service-layer business logic in isolation  |
+| Layer | Tool | What it tests |
+| --- | --- | --- |
+| Integration | Vitest + Supertest | Full request lifecycle (middleware → DB) |
+| MCP | Vitest + Supertest | OAuth challenges, tool calls, approval and apply paths |
+| Database | mongodb-memory-server | In-memory MongoDB per suite |
 
-The test setup (`src/test/setup.ts`) spins up an in-memory MongoDB via `mongodb-memory-server`, connects Mongoose, clears all collections between tests, and tears down after the suite completes. Tests import the Express `app` directly (from `src/app.ts`) without calling `app.listen()`, so there are no port conflicts.
+The setup file (`src/test/setup.ts`) starts mongodb-memory-server, connects Mongoose, clears collections between tests, and tears down after the suite. Tests import the Express `app` directly from `src/app.ts` without `app.listen()`, so there are no port conflicts. `fileParallelism` is off because the suites share one in-memory database.
 
-### Client Testing (future)
+On Windows the suite needs `MONGOMS_VERSION=8.2.6` and `--hookTimeout=60000`. The default 10-second hook kills the app import even when the binary is already cached.
 
-Client testing is deferred to after core features are built. When implemented, it will use Vitest + React Testing Library for component tests and Playwright for E2E flows (login, create trip, invite member).
+### Client Testing
+
+The client uses Vitest in a Node environment. Tests render components to static markup or exercise pure helpers: proposal review page, trip layout, SEO, sitemap, proxy route matcher, checklist hook, map offsets, research panel.
+
+Playwright is not set up. End-to-end flows are still manual, and the MCP pilots run against real clients.
 
 ---
 
@@ -428,17 +490,19 @@ The `shared/` directory contains TypeScript types and Zod schemas used by both c
 
 ```
 shared/
-├── types/index.ts        # All 16 collection interfaces + enums + API response types
-├── validations/index.ts  # All Zod schemas for create/update payloads
+├── types/index.ts        # 16 persisted entity interfaces + enums + API response types
+├── validations/index.ts  # Zod schemas for REST create/update payloads
+├── validations/mcp.ts    # Proposal payloads, previews, cost estimates
+├── constants.ts          # Cross-package constants
 └── index.ts              # Barrel export
 ```
 
 **How it's consumed:**
 
-- **Server:** Direct filesystem import (`import { CreateTripSchema } from '../../shared/index.ts'`).
-- **Client:** Direct filesystem import via TypeScript path alias configured in `tsconfig.json`.
+- **Server:** workspace import (`import { CreateTripSchema } from "../../../shared/validations/index.ts"`).
+- **Client:** workspace package import (`from "shared/validations"`), transpiled by Next.js via `transpilePackages: ["shared"]`.
 
-There's no npm publishing or package linking. Both the client and server reference `shared/` directly because they live in the same repository. This works because both use TypeScript and both build tools (Next.js and `tsc`) can resolve the imports.
+There's no npm publishing. Both apps reference the same folder in the monorepo. The server compiles it with `tsc`; the client lets Next.js transpile it.
 
 ---
 
@@ -459,6 +523,43 @@ The activity tab's map view is a client-side Leaflet map (`react-leaflet`) loade
 
 ## Polls
 
-Polls are stored as their own collection with embedded options inside each poll document. Each option has a `votes` array of user IDs (string[]). This is an intentional embed-over-reference decision: votes are always read together with the poll and there's no need to query individual votes independently. The embedded structure means a single document read fetches everything needed to render the full poll UI, including vote percentages and the current user's vote.
+Polls are stored as their own collection with embedded options inside each poll document. Each option has a `votes` array of user ObjectId references. This is an intentional embed-over-reference decision: votes are always read together with the poll and there's no need to query individual votes independently. The embedded structure means a single document read fetches everything needed to render the full poll UI, including vote percentages and the current user's vote.
 
 Poll status is either `open` or `closed`. Owners/editors can close a poll at any time, setting `status: "closed"` and `winningOptionId`. Once closed, the vote UI disables all option buttons.
+
+## Trip Change Proposals
+
+The MCP write path is a small state machine on `tripchangeproposals`:
+
+```mermaid
+stateDiagram-v2
+    [*] --> Draft: prepare_trip_change
+    Draft --> Approved: traveler approves in Tabi
+    Draft --> [*]: expiresAt passes (TTL via purgeAt)
+    Approved --> Applied: create_trip / apply_trip_change
+    Approved --> Draft: data changed, fresh proposal needed
+    Applied --> [*]: purgeAt stays unset as a receipt
+```
+
+- **Draft.** The agent stores the exact payload and a preview snapshot. Nothing in `trips` changes.
+- **Approval.** `/trip-changes/:id` renders the preview to the traveler who created the proposal. Approving sets `approvedAt`.
+- **Apply.** The service re-reads the trip, recomputes the cost estimate, and fingerprints confirmed reservations. A mismatch throws and leaves the proposal approved but unapplied. The traveler must prepare a new one.
+- **Idempotency.** `appliedAt` plus `tripId` make a retried `create_trip` or `apply_trip_change` return the same result instead of writing twice.
+
+Deletion has the strictest rules: owner only, and the approval page shows the exact trip name, dates, and the child data the cascade will remove. The fingerprint covers record IDs and `updatedAt`, so a new expense or comment after approval blocks the delete.
+
+## MCP Server
+
+`server/src/mcp/router.ts` mounts `/mcp` and `server/src/mcp/trips.ts` registers the tools:
+
+| Tool | Kind | Behavior |
+| --- | --- | --- |
+| `list_trips` | Read | Status, text search, date range, cursor pagination |
+| `get_trip` | Read | Summary plus optional itinerary, reservations, budget |
+| `prepare_trip_change` | Write draft | Create, update, or delete proposal; returns approval URL |
+| `create_trip` | Apply | Applies an approved create proposal |
+| `apply_trip_change` | Apply | Applies an approved update or delete proposal |
+
+The acting user comes from the OAuth token, never from a tool argument. Tool inputs are strict Zod objects; unknown fields are rejected. The server name in the MCP handshake is `tabi-dev` while the route is development-only.
+
+Setup, revocation, and the research workflow live in [`docs/mcp.md`](mcp.md).

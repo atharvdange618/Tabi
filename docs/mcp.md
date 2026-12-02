@@ -1,6 +1,10 @@
 # Plan and manage trips with Tabi MCP
 
+> Last updated: 2026-12-02.
+
 For local development, run the Tabi client and server against the Clerk development instance and a dev database. Register the exact MCP resource URL in Clerk. Set `MCP_ENABLED=true` and `MCP_RESOURCE_URL=http://localhost:8000/mcp` for the local server.
+
+The route is mounted only when `NODE_ENV !== "production"`. The production HTTPS resource URL is not configured yet, so the setup below is the only verified path. See [`architecture.md`](architecture.md#mcp-server) for the request path and [`database-design.md`](database-design.md#17-trip-change-proposals) for the proposal state.
 
 ## Supported clients and setup
 
@@ -13,7 +17,7 @@ codex mcp add tabi --url http://localhost:8000/mcp
 codex mcp login tabi
 ```
 
-Sign in to Tabi with the same account when reviewing a proposal. The [account-linking spike](superpowers/plans/2026-11-25-tabi-mcp-auth-spike.md) records the OAuth PKCE, opaque-token, and revocation checks.
+Sign in to Tabi with the same account when reviewing a proposal. The OAuth PKCE, opaque-token and revocation checks were verified with Codex CLI during the MCP work.
 
 ### OpenCode (verified)
 

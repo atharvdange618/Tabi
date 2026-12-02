@@ -1,8 +1,10 @@
 # Project Learnings
 
+> Last updated: 2026-12-02.
+
 ## The Permission System Pays Off Later
 
-Building the full middleware stack: `requireAuth` → `resolveDbUser` → `requireMembership` → `requireRole` before building any feature felt like over-engineering at first. It wasn't. Every feature added after that expenses, files, checklists, reservations inherited the permission model for free. Adding a new protected route is two lines: apply `requireMembership`, optionally apply `requireRole(['owner', 'editor'])`. There was never a moment of "oh, we need to add auth to this" because it was already there.
+Building the full middleware stack: `requireAuthentication` → `resolveDbUser` → `requireMembership` → `requireRole` before building any feature felt like over-engineering at first. It wasn't. Every feature added after that expenses, files, checklists, reservations inherited the permission model for free. Adding a new protected route is two lines: apply `requireMembership`, optionally apply `requireRole(['owner', 'editor'])`. There was never a moment of "oh, we need to add auth to this" because it was already there.
 
 The lesson: invest in cross-cutting infrastructure early. It's not premature optimization. It's laying a floor everyone else builds on top of.
 
@@ -12,7 +14,7 @@ The lesson: invest in cross-cutting infrastructure early. It's not premature opt
 
 Putting Zod schemas in a `shared/` directory that both the client and server import felt like extra setup at the start. But the moment a schema changed say, adding a `travelerCount` field to the create trip payload it was one change in one file and both layers updated simultaneously. No "I updated the server validation but forgot the client" bugs. No divergence.
 
-The pattern: one `shared/validations/index.ts` file exported via the `shared` workspace package (`"name": "shared"` in `shared/package.json`). The Next.js client imports it as a package (`from "shared/validations"`), and Express uses a relative import (`../../../shared/validations/index.ts`). Works with both Bun and the Next.js build without any extra bundling config.
+The pattern: one `shared/validations/index.ts` file exported via the `shared` workspace package (`"name": "shared"` in `shared/package.json`). The Next.js client imports it as a package (`from "shared/validations"`), and Express uses a relative import (`../../../shared/validations/index.ts`). It works with the Next.js build and the `tsc` build without extra bundling config.
 
 ---
 
@@ -20,17 +22,19 @@ The pattern: one `shared/validations/index.ts` file exported via the `shared` wo
 
 The invite flow started simple: send email, user clicks link, they join. Then the edge cases appeared. What if the email belongs to someone who already has an account? What if it doesn't? What if the token expires? What if the same person is invited twice?
 
-The solution `pending_invites` for unknown emails, `trip_member status: "pending"` for existing users was the right one, but it took two iterations to land on. The first approach (only `pending_invites` for everyone) created orphaned pending_invite records for existing users and made the accept flow awkward. The second approach (check for existing user on invite, route accordingly) is cleaner but requires more up-front work.
+The solution `pendinginvites` for unknown emails, `tripmember status: "pending"` for existing users was the right one, but it took two iterations to land on. The first approach (only `pendinginvites` for everyone) created orphaned pending-invite records for existing users and made the accept flow awkward. The second approach (check for existing user on invite, route accordingly) is cleaner but requires more up-front work.
 
 The learning: model your edge cases before writing a single line of the happy path.
 
 ---
 
-## Bun + Express Is Production-Ready
+## Node 24 Kept the Runtime Boring
 
-There was genuine uncertainty about whether Bun would cause issues with Express and the Node.js ecosystem. It didn't. Bun's Node.js compatibility layer handled Express, Mongoose, Multer, Clerk's SDK, and every other library without issues. Cold starts are noticeably faster than Node.js on the same hardware, and memory usage is lower.
+An early version of this note said the server ran on Bun. It doesn't. The production process is `dist/server/index.js` under PM2 on Node 24, and the local stack uses the same `node:24-slim` image inside Compose.
 
-The one nuance: Bun's `Bun.serve()` is not used here Express is still the server abstraction, just running inside Bun's runtime. That distinction matters if you're looking at Bun's native HTTP docs and wondering why things look different.
+That change removed a class of uncertainty. Express, Mongoose, Multer, Clerk and the MCP SDK are tested against Node first. The build is plain `tsc`, the start command is plain `node`, and PM2 does not need a special interpreter. Bun's Node compatibility was good, but it was one more moving part in a system that already had Mongo transactions, OAuth and webhooks.
+
+The lesson is not that Bun is bad. It's that the runtime should be the least interesting choice in the stack.
 
 ---
 
@@ -46,7 +50,9 @@ This matters for client-side error handling: a 403 means "you don't have access"
 
 For most of this project, not having foreign key constraints didn't matter. All writes go through a single Express API, so there's no risk of a rogue process writing invalid references. The service layer enforces referential integrity manually.
 
-Where it became real work: cascade deletes. When a trip is deleted, 11 collections need to be cleaned up. In PostgreSQL, `ON DELETE CASCADE` on the foreign keys handles this. In MongoDB, you write a `deleteTripCascade` service function that manually deletes from each collection in sequence. It's not hard but it's explicit code that needs to be maintained, and it needs tests to verify it actually runs. That's the honest trade-off with MongoDB's document model at this scale.
+Where it became real work: cascade deletes. When a trip is deleted, thirteen trip-scoped collections, the checklist items and the trip itself need to be cleaned up. In PostgreSQL, `ON DELETE CASCADE` on the foreign keys handles this. In MongoDB, you write a `deleteTripCascade` service function that deletes from each collection in sequence, inside a transaction, and you test that it actually runs. That's the honest trade-off with MongoDB's document model at this scale.
+
+The transaction is what makes it safe. Without one, a failure halfway through leaves a trip with some children gone and the trip still visible. With one, the delete either commits or disappears. The cost is that the dev database must be a replica set, not a standalone `mongod`.
 
 ---
 
@@ -58,10 +64,30 @@ The pattern used: `'use client'` is added directly at the top of each feature co
 
 ---
 
+## A Transaction Session Is Not a Connection Pool
+
+The first version of the cascade helpers used `Promise.all` to run the deletes together. It seemed harmless: they share a session, so they must be serialized anyway. They are not. The driver rejects parallel operations on one session, and the failure is intermittent enough to look like a flaky test.
+
+The fix was to await each write in order. Reads that genuinely do not share a session can still run in parallel; writes inside a transaction cannot. This is the kind of constraint that belongs in a comment next to the code, because it looks like an easy optimization to undo.
+
+---
+
+## OAuth Consent Is Not the Same as Permission to Write
+
+MCP made the trust boundary explicit. A valid token proves who the traveler is. It does not prove that the traveler approved a specific itinerary, a budget change, or a deletion.
+
+The proposal table solved that. It stores the exact payload, a preview, an expiry and an approval timestamp. Applying re-reads the cost estimate and confirmed reservations, because the trip can change between approval and apply. A proposal that no longer matches is rejected, not applied with a warning.
+
+The lesson: when an agent acts for a person, the approval has to cover the exact change, not the general ability to make changes. A scope like `trips:write` is too broad to mean anything.
+
+---
+
 ## What Would Be Done Differently
 
-**Real-time updates with WebSockets.** The current architecture is request-response only. Multiple users editing the same trip simultaneously see each other's changes only on the next fetch or after a mutation invalidates the query cache. A WebSocket layer (Socket.io or a Hono WebSocket adapter on the API) would make collaboration genuinely real-time. This was deferred due to time, not complexity.
+**Real-time updates with WebSockets.** The current architecture is request-response plus 10-second polling. Multiple users editing the same trip see each other's changes on the next fetch or after a mutation invalidates the query cache. A small WebSocket or SSE channel would make collaboration feel immediate. This was deferred due to time, not complexity.
 
-**Optimistic updates on more mutations.** Currently optimistic updates are only used for activity reordering and checklist toggling. They should also cover expense creation and file uploads the UI feedback would be noticeably snappier.
+**A production MCP resource URL.** The MCP route is dev-only until a canonical HTTPS `/mcp` URL and Clerk production OAuth consent are verified. The code already rejects production keys and non-loopback HTTP URLs, so this is a configuration and testing task, not a redesign.
 
-**Rate limiting on the invite endpoint.** The invite endpoint sends emails and creates database records. It currently has no rate limiting beyond what Clerk's JWT verification provides. A simple `express-rate-limit` on that specific route would prevent spam.
+**Rate limiting on the invite and MCP routes.** The invite endpoint sends emails and creates records; MCP tool calls can trigger expensive research. Neither has rate limiting beyond Clerk's token checks. `express-rate-limit` on those routes would prevent abuse.
+
+**Optimistic updates on more mutations.** Optimistic updates currently cover activity reordering and checklist toggling. Expense creation and file uploads would benefit too.
