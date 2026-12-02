@@ -147,28 +147,26 @@ export function registerTripTools(server: McpServer, clerkId: string, clientUrl:
 
     const today = new Date();
     today.setUTCHours(0, 0, 0, 0);
-    if (status === "current") {
-      filter.startDate = { $lte: today };
-      filter.endDate = { $gte: today };
-    } else if (status === "upcoming") {
-      filter.startDate = { $gt: today };
-    } else if (status === "past") {
-      filter.endDate = { $lt: today };
-    }
 
     const andClauses: Record<string, unknown>[] = [];
+
+    // Status and range bounds are separate clauses so a future `to` cannot
+    // widen the `current` upper bound.
+    if (status === "current") {
+      andClauses.push({ startDate: { $lte: today } }, { endDate: { $gte: today } });
+    } else if (status === "upcoming") {
+      andClauses.push({ startDate: { $gt: today } });
+    } else if (status === "past") {
+      andClauses.push({ endDate: { $lt: today } });
+    }
 
     if (query) {
       const regex = new RegExp(RegExp.escape(query), "i");
       andClauses.push({ $or: [{ title: regex }, { destination: regex }] });
     }
 
-    const startDateFilter: Record<string, unknown> = {};
-    if (from) { startDateFilter.$gte = new Date(from); }
-    if (to) { startDateFilter.$lte = new Date(to); }
-    if (Object.keys(startDateFilter).length > 0) {
-      filter.startDate = { ...(filter.startDate as object | undefined), ...startDateFilter };
-    }
+    if (from) { andClauses.push({ startDate: { $gte: new Date(from) } }); }
+    if (to) { andClauses.push({ startDate: { $lte: new Date(to) } }); }
 
     // Cursor is the last _id seen; use with sort to implement keyset pagination
     if (cursor) {

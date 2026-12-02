@@ -175,6 +175,21 @@ describe("MCP list_trips", () => {
     expect(upcomingTrips.map((t) => t.tripId)).not.toContain(startsToday._id.toString());
   });
 
+  it("keeps the current-trip bound when a future to date is supplied", async () => {
+    const traveler = await dbUser();
+    const today = new Date();
+    today.setUTCHours(0, 0, 0, 0);
+    const iso = (offsetDays: number) => new Date(today.getTime() + offsetDays * 86_400_000).toISOString().slice(0, 10);
+
+    const spansToday = await seedTrip(traveler._id, { title: "Spans today", startDate: iso(-1), endDate: iso(1) });
+    await seedTrip(traveler._id, { title: "Starts tomorrow", startDate: iso(1), endDate: iso(3) });
+
+    const result = await call("list_trips", { status: "current", to: iso(30) });
+    expect(result.isError).toBeFalsy();
+    const { trips } = z.object({ trips: z.array(z.object({ tripId: z.string() })) }).parse(result.structuredContent);
+    expect(trips.map((t) => t.tripId)).toEqual([spansToday._id.toString()]);
+  });
+
   it("matches query against title and destination case-insensitively", async () => {
     const traveler = await dbUser();
     const goaTrip = await seedTrip(traveler._id, { title: "Beach trip", destination: "Goa", startDate: "2027-04-01", endDate: "2027-04-03" });
