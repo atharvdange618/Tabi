@@ -1,6 +1,6 @@
 # Tech Stack
 
-> Last updated: 2026-12-02.
+> Last updated: 2026-12-13.
 
 ## Frontend
 
@@ -27,6 +27,7 @@
 | **react-pdf**               | 10.4      | In-app PDF preview for uploaded files                   |
 | **emoji-mart**              | 5.6       | Emoji picker for comment reactions                      |
 | **Vitest**                  | 4.x       | Client test runner                                      |
+| **ESLint**                  | 9.x       | Linting (`eslint-config-next` 16.1.6), `npm run lint`   |
 
 ---
 
@@ -55,6 +56,7 @@
 | **Vitest**                | 4.x     | Test runner                                     |
 | **Supertest**             | 7.x     | HTTP integration tests against the Express app  |
 | **mongodb-memory-server** | 11.x    | In-memory MongoDB per test suite                |
+| **ESLint**                | 10.x    | Linting, `eslint .` in the server package        |
 
 ---
 

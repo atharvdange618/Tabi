@@ -1,6 +1,6 @@
 # Tabi: Collaborative Trip Planning Platform
 
-> Last updated: 2026-12-02.
+> Last updated: 2026-12-13.
 
 **旅** (tabi) means _journey_ in Japanese. Not travel as in booking tickets, but the whole experience the planning, the chaos, the shared memories. That's what this app is about.
 
@@ -119,6 +119,8 @@ Three external services:
 - **Resend** sends invite email. Locally it is optional; without a key the server logs the message.
 
 MCP clients (Codex CLI, OpenCode) are not part of the deployment. They connect to `/mcp` with a Clerk OAuth token bound to the MCP resource URL.
+
+Deployment detail (units, vhost routing, scaling limits, pipeline) lives in [`system-design.md`](system-design.md). The log of past calls and their reasons lives in [`decisions.md`](decisions.md), with the narrative behind them in [`project-approach.md`](project-approach.md).
 
 ### Request Lifecycle
 

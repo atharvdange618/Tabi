@@ -1,6 +1,6 @@
 # System Architecture
 
-> Last updated: 2026-12-02. Tabi is a collaborative trip planning platform built with the MERN stack.
+> Last updated: 2026-12-13. Tabi is a collaborative trip planning platform built with the MERN stack.
 
 ---
 
@@ -270,7 +270,7 @@ graph TD
 ```
 
 **Server data** (trips, activities, members, expenses) lives entirely in TanStack Query.
-**UI state** (active day, sidebar toggle, command palette) lives in Zustand.
+**UI state** lives in Zustand: `tripStore` holds the active day and tabs, `notificationStore` holds the unread count.
 **Form state** (create trip, add activity) lives in React Hook Form, validated by Zod.
 
 These three state domains never overlap. This is enforced by convention, not by tooling.
@@ -344,6 +344,8 @@ Both layers use the same Zod schemas from `shared/validations/`.
 
 ## Deployment Architecture
 
+Deployment detail (deployable units, vhost routing, scaling limits, reliability mechanics, pipeline) lives in [`system-design.md`](system-design.md). This section keeps the summary.
+
 ```mermaid
 graph LR
     subgraph Hostinger KVM2
@@ -396,7 +398,7 @@ Each deployment target has its own set of environment variables. The server and 
 
 ## Testing Strategy
 
-Both packages use Vitest. The server suite is 20 files and 401 tests; the client suite is 8 files and 29 tests.
+Both packages use Vitest. The server suite is 21 files and 409 tests; the client suite is 8 files and 29 tests (both run 2026-12-13).
 
 ### Server Testing
 

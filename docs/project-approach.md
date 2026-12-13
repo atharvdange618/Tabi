@@ -1,6 +1,8 @@
 # Project Approach
 
-> Last updated: 2026-12-02.
+> Last updated: 2026-12-13.
+
+Decision entries distilled from this file and the git log live in [`decisions.md`](decisions.md). This file keeps the narrative; that file is the log future readers check before undoing a call.
 
 ## Starting Point: Define the Problem Precisely
 
@@ -38,7 +40,7 @@ The client state is split into exactly three non-overlapping domains:
 
 **Server state** → TanStack Query. Everything fetched from the API. Trips, days, activities, members, expenses, files. Mutations go through `useMutation` and invalidate the appropriate query keys on success. A centralized key factory (`lib/queryKeys.ts`) ensures consistent cache invalidation across the app.
 
-**UI state** → Zustand. Things that don't come from the server: which day tab is active, whether the sidebar is open, command palette state. Lightweight, no reducers, no boilerplate.
+**UI state** → Zustand. Things that don't come from the server: which day tab is active and open (`tripStore`), and the unread notification count (`notificationStore`). Lightweight, no reducers, no boilerplate.
 
 **Form state** → React Hook Form + Zod. Every form is uncontrolled until submit, validated against the same Zod schemas that the server uses. The shared schema lives in `shared/validations/` it's imported by both the Next.js client and the Express server, so client and server validation are never out of sync.
 
