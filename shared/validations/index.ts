@@ -214,9 +214,16 @@ export const updateBudgetSettingsSchema = z.object({
 
 const objectIdSchema = z.string().regex(/^[0-9a-fA-F]{24}$/, "Invalid ID");
 
+// Money moves in whole paise so splits and settlements stay exact.
+const isPaiseAmount = (value: number) =>
+  Math.abs(value * 100 - Math.round(value * 100)) < 1e-6;
+
 export const createExpenseSchema = z.object({
   description: z.string().min(1, "Description is required").max(200),
-  amount: z.number().positive("Amount must be positive"),
+  amount: z
+    .number()
+    .positive("Amount must be positive")
+    .refine(isPaiseAmount, "Amount must have at most 2 decimal places"),
   category: z.enum(expenseCategories),
   paidBy: objectIdSchema,
   date: z.string().datetime().optional(),
@@ -230,7 +237,10 @@ export const createSettlementSchema = z
   .object({
     fromUserId: objectIdSchema,
     toUserId: objectIdSchema,
-    amount: z.number().positive(),
+    amount: z
+      .number()
+      .positive()
+      .refine(isPaiseAmount, "Amount must have at most 2 decimal places"),
   })
   .refine((data) => data.fromUserId !== data.toUserId, {
     message: "A settlement needs two different people",
