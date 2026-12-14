@@ -111,7 +111,7 @@ export async function getBudgetSummary(
 
 /**
  * GET /api/v1/trips/:id/budget/splits
- * Compute pairwise split balances for all trip expenses.
+ * Compute simplified split balances for all trip expenses.
  */
 export async function getSplits(req: Request, res: Response): Promise<void> {
   const splits = await budgetService.computeSplits(req.params.id as string);

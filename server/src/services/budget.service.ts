@@ -214,67 +214,72 @@ export async function deleteExpense(tripId: string, expId: string) {
 }
 
 /**
- * Compute pairwise split balances for a trip.
- * Each expense is split equally among its `splitAmong` snapshot, so members
- * who join later owe nothing for it and members who leave stay in the ledger
- * (flagged as former members). Expenses created before the snapshot existed
- * fall back to the current active members; run `backfillSplitAmong` to fix
- * them in place.
- * Settlements are folded into the same balance matrix as ledger entries,
- * so netting handles overpayments correctly without a separate subtraction pass.
+ * Compute split balances for a trip as simplified net transfers.
+ *
+ * Each expense is split equally among its `splitAmong` snapshot in integer
+ * paise, with the leftover paise going to the earliest participants, so the
+ * shares always add up to the expense total and settling a displayed split
+ * settles it exactly. Members who join later owe nothing for an expense and
+ * members who leave stay in the ledger (flagged as former members). Expenses
+ * created before the snapshot existed fall back to the members who had joined
+ * by creation time, the same rule `backfillSplitAmong` applies; an explicit
+ * empty `splitAmong` charges nobody.
+ *
+ * Settlements fold into the same per-user net positions, so overpayments
+ * flip the direction of a transfer without a separate subtraction pass. The
+ * positions are then matched greedily into at most n - 1 transfers, which
+ * cancels chains that net to zero (A owes B, B owes C, C owes A shows nothing).
  */
 export async function computeSplits(tripId: string): Promise<SplitBalance[]> {
-  const [expenses, activeMemberIds, settlements] = await Promise.all([
+  const [expenses, members, settlements] = await Promise.all([
     Expense.find({ tripId }).lean(),
-    TripMember.find({ tripId, status: TripMemberStatus.ACTIVE }).distinct(
-      "userId",
-    ),
+    TripMember.find({ tripId, status: TripMemberStatus.ACTIVE })
+      .select("userId joinedAt")
+      .lean(),
     Settlement.find({ tripId }).lean(),
   ]);
 
-  const activeIds = activeMemberIds.map(String);
-  const activeSet = new Set(activeIds);
+  const activeSet = new Set(members.map((m) => m.userId.toString()));
 
-  // balance[debtor][creditor] = net amount debtor owes creditor
-  const balance: Record<string, Record<string, number>> = {};
-  const addDebt = (from: string, to: string, amount: number) => {
-    balance[from] ??= {};
-    balance[from][to] = (balance[from][to] ?? 0) + amount;
+  // Net position per user in integer paise: positive means the trip owes them.
+  const netPaise = new Map<string, number>();
+  const addNet = (userId: string, paise: number) => {
+    netPaise.set(userId, (netPaise.get(userId) ?? 0) + paise);
   };
 
   for (const expense of expenses) {
     const paidById = expense.paidBy.toString();
-    const participants = expense.splitAmong?.length
+    const participantIds = expense.splitAmong
       ? expense.splitAmong.map(String)
-      : activeIds;
+      : members
+          .filter((m) => !m.joinedAt || m.joinedAt <= expense.createdAt)
+          .map((m) => m.userId.toString());
+    const participants = [...new Set(participantIds)];
     if (participants.length === 0) {
       continue;
     }
-    const share = expense.amount / participants.length;
 
-    for (const memberId of participants) {
-      if (memberId !== paidById) {
-        addDebt(memberId, paidById, share);
+    const totalPaise = Math.round(expense.amount * 100);
+    const baseShare = Math.floor(totalPaise / participants.length);
+    const remainder = totalPaise % participants.length;
+
+    participants.forEach((memberId, index) => {
+      if (memberId === paidById) {
+        return; // the payer's own share is not a debt
       }
-    }
+      const share = baseShare + (index < remainder ? 1 : 0);
+      addNet(memberId, -share);
+      addNet(paidById, share);
+    });
   }
 
   for (const settlement of settlements) {
-    addDebt(
-      settlement.fromUserId.toString(),
-      settlement.toUserId.toString(),
-      -settlement.amount,
-    );
+    const paise = Math.round(settlement.amount * 100);
+    addNet(settlement.fromUserId.toString(), paise);
+    addNet(settlement.toUserId.toString(), -paise);
   }
 
-  const ledgerIds = new Set<string>();
-  for (const [from, row] of Object.entries(balance)) {
-    ledgerIds.add(from);
-    for (const to of Object.keys(row)) {
-      ledgerIds.add(to);
-    }
-  }
-  const userIds = [...ledgerIds].sort();
+  const userIds = [...netPaise.keys()].sort();
 
   const users = await User.find({ _id: { $in: userIds } })
     .select("name email")
@@ -284,27 +289,52 @@ export async function computeSplits(tripId: string): Promise<SplitBalance[]> {
   );
   const nameOf = (id: string) => nameById.get(id) ?? "Deleted user";
 
+  interface Balance {
+    id: string;
+    paise: number;
+  }
+  const creditors: Balance[] = [];
+  const debtors: Balance[] = [];
+  for (const id of userIds) {
+    const paise = netPaise.get(id) ?? 0;
+    if (paise > 0) {
+      creditors.push({ id, paise });
+    } else if (paise < 0) {
+      debtors.push({ id, paise: -paise });
+    }
+  }
+  // Largest first so big debts settle in one transfer; id breaks ties.
+  const bySizeThenId = (x: Balance, y: Balance) =>
+    y.paise - x.paise || x.id.localeCompare(y.id);
+  creditors.sort(bySizeThenId);
+  debtors.sort(bySizeThenId);
+
   const splits: SplitBalance[] = [];
-
-  for (let i = 0; i < userIds.length; i++) {
-    for (let j = i + 1; j < userIds.length; j++) {
-      const a = userIds[i] as string;
-      const b = userIds[j] as string;
-
-      const net = (balance[a]?.[b] ?? 0) - (balance[b]?.[a] ?? 0);
-      if (Math.abs(net) <= 0.005) {
-        continue; // fully settled
-      }
-      const [from, to] = net > 0 ? [a, b] : [b, a];
-      splits.push({
-        fromUserId: from,
-        fromUserName: nameOf(from),
-        fromIsFormerMember: !activeSet.has(from),
-        toUserId: to,
-        toUserName: nameOf(to),
-        toIsFormerMember: !activeSet.has(to),
-        amount: Math.round(Math.abs(net) * 100) / 100,
-      });
+  let debtorIndex = 0;
+  let creditorIndex = 0;
+  while (debtorIndex < debtors.length && creditorIndex < creditors.length) {
+    const debtor = debtors[debtorIndex];
+    const creditor = creditors[creditorIndex];
+    if (!debtor || !creditor) {
+      break;
+    }
+    const paise = Math.min(debtor.paise, creditor.paise);
+    splits.push({
+      fromUserId: debtor.id,
+      fromUserName: nameOf(debtor.id),
+      fromIsFormerMember: !activeSet.has(debtor.id),
+      toUserId: creditor.id,
+      toUserName: nameOf(creditor.id),
+      toIsFormerMember: !activeSet.has(creditor.id),
+      amount: paise / 100,
+    });
+    debtor.paise -= paise;
+    creditor.paise -= paise;
+    if (debtor.paise === 0) {
+      debtorIndex++;
+    }
+    if (creditor.paise === 0) {
+      creditorIndex++;
     }
   }
 
