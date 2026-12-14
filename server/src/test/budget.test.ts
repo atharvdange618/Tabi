@@ -888,6 +888,188 @@ describe("computeSplits ledger", () => {
       [owner._id.toString(), alice._id.toString()].sort(),
     );
   });
+
+  it("settles exactly when a share lands on half a paisa", async () => {
+    const owner = await createTestUser({ name: "Owner" });
+    const alice = await createTestUser({ name: "Alice" });
+    const trip = await seedTrip(owner._id.toString());
+    const tripId = trip._id.toString();
+    await addMember(trip._id, alice._id);
+
+    // 509.35 split two ways is 254.675 each in float terms; in paise one
+    // of them takes the odd paisa, so the debt is 254.67 or 254.68.
+    await budgetService.createExpense(tripId, owner._id.toString(), {
+      description: "Train tickets",
+      amount: 509.35,
+      category: "transport",
+      paidBy: owner._id.toString(),
+    });
+
+    const splits = await budgetService.computeSplits(tripId);
+    expect(splits).toHaveLength(1);
+    expect(splits[0]).toMatchObject({
+      fromUserId: alice._id.toString(),
+      toUserId: owner._id.toString(),
+    });
+    expect([254.67, 254.68]).toContain(splits[0]?.amount);
+
+    await budgetService.createSettlement(tripId, alice._id.toString(), {
+      fromUserId: splits[0]!.fromUserId,
+      toUserId: splits[0]!.toUserId,
+      amount: splits[0]!.amount,
+    });
+    expect(await budgetService.computeSplits(tripId)).toEqual([]);
+  });
+
+  it("leaves nothing after every displayed split is settled", async () => {
+    const owner = await createTestUser();
+    const alice = await createTestUser();
+    const bob = await createTestUser();
+    const trip = await seedTrip(owner._id.toString());
+    const tripId = trip._id.toString();
+    await addMember(trip._id, alice._id);
+    await addMember(trip._id, bob._id);
+
+    const expenses = [
+      { amount: 100, paidBy: owner, category: "food" },
+      { amount: 509.35, paidBy: alice, category: "transport" },
+      { amount: 33.33, paidBy: bob, category: "misc" },
+      { amount: 999.99, paidBy: owner, category: "accommodation" },
+    ] as const;
+    for (const expense of expenses) {
+      await budgetService.createExpense(tripId, expense.paidBy._id.toString(), {
+        description: "Expense",
+        amount: expense.amount,
+        category: expense.category,
+        paidBy: expense.paidBy._id.toString(),
+      });
+    }
+
+    for (const split of await budgetService.computeSplits(tripId)) {
+      await budgetService.createSettlement(tripId, split.fromUserId, {
+        fromUserId: split.fromUserId,
+        toUserId: split.toUserId,
+        amount: split.amount,
+      });
+    }
+    expect(await budgetService.computeSplits(tripId)).toEqual([]);
+  });
+
+  it("cancels a debt cycle that nets to zero for everyone", async () => {
+    const owner = await createTestUser();
+    const alice = await createTestUser();
+    const bob = await createTestUser();
+    const trip = await seedTrip(owner._id.toString());
+    await addMember(trip._id, alice._id);
+    await addMember(trip._id, bob._id);
+
+    // Pairwise debts rotate: alice owes bob, owner owes alice, bob owes
+    // owner, 100 each way. Nobody is owed anything overall.
+    const pairExpenses = [
+      { paidBy: bob, splitAmong: [alice, bob] },
+      { paidBy: alice, splitAmong: [owner, alice] },
+      { paidBy: owner, splitAmong: [owner, bob] },
+    ];
+    for (const pair of pairExpenses) {
+      await Expense.collection.insertOne({
+        tripId: trip._id,
+        description: "Pair expense",
+        amount: 200,
+        category: "food",
+        paidBy: pair.paidBy._id,
+        splitAmong: pair.splitAmong.map((u) => u._id),
+        createdBy: owner._id,
+        createdAt: new Date(),
+      });
+    }
+
+    expect(await budgetService.computeSplits(trip._id.toString())).toEqual([]);
+  });
+
+  it("flips the direction of a split when a settlement overpays", async () => {
+    const owner = await createTestUser({ name: "Owner" });
+    const alice = await createTestUser({ name: "Alice" });
+    const trip = await seedTrip(owner._id.toString());
+    const tripId = trip._id.toString();
+    await addMember(trip._id, alice._id);
+
+    await budgetService.createExpense(tripId, owner._id.toString(), {
+      description: "Taxi",
+      amount: 100,
+      category: "transport",
+      paidBy: owner._id.toString(),
+    });
+    await budgetService.createSettlement(tripId, alice._id.toString(), {
+      fromUserId: alice._id.toString(),
+      toUserId: owner._id.toString(),
+      amount: 80,
+    });
+
+    expect(await budgetService.computeSplits(tripId)).toEqual([
+      {
+        fromUserId: owner._id.toString(),
+        fromUserName: "Owner",
+        fromIsFormerMember: false,
+        toUserId: alice._id.toString(),
+        toUserName: "Alice",
+        toIsFormerMember: false,
+        amount: 30,
+      },
+    ]);
+  });
+
+  it("charges legacy expenses only to members who had joined by then", async () => {
+    const owner = await createTestUser({ name: "Owner" });
+    const alice = await createTestUser({ name: "Alice" });
+    const bob = await createTestUser({ name: "Bob" });
+    const trip = await seedTrip(owner._id.toString());
+    await addMember(trip._id, alice._id, new Date("2024-01-01"));
+    await addMember(trip._id, bob._id, new Date("2030-01-01"));
+
+    // No splitAmong: created before the snapshot existed, and the backfill
+    // has not run. Bob joined after this expense, so he owes nothing.
+    await Expense.collection.insertOne({
+      tripId: trip._id,
+      description: "Old expense",
+      amount: 90,
+      category: "misc",
+      paidBy: owner._id,
+      createdBy: owner._id,
+      createdAt: new Date("2029-01-01"),
+    });
+
+    expect(await budgetService.computeSplits(trip._id.toString())).toEqual([
+      {
+        fromUserId: alice._id.toString(),
+        fromUserName: "Alice",
+        fromIsFormerMember: false,
+        toUserId: owner._id.toString(),
+        toUserName: "Owner",
+        toIsFormerMember: false,
+        amount: 45,
+      },
+    ]);
+  });
+
+  it("charges nobody for an expense with an empty splitAmong", async () => {
+    const owner = await createTestUser();
+    const alice = await createTestUser();
+    const trip = await seedTrip(owner._id.toString());
+    await addMember(trip._id, alice._id);
+
+    await Expense.collection.insertOne({
+      tripId: trip._id,
+      description: "Unrecoverable legacy expense",
+      amount: 90,
+      category: "misc",
+      paidBy: owner._id,
+      splitAmong: [],
+      createdBy: owner._id,
+      createdAt: new Date("2029-01-01"),
+    });
+
+    expect(await budgetService.computeSplits(trip._id.toString())).toEqual([]);
+  });
 });
 
 describe("Budget reference validation", () => {
@@ -918,6 +1100,20 @@ describe("Budget reference validation", () => {
         amount: 10,
         category: "misc",
         paidBy: outsider._id.toString(),
+      })
+      .expect(400);
+  });
+
+  it("rejects an expense amount with more than 2 decimal places", async () => {
+    const { owner, base } = await setup();
+    await request(app)
+      .post(`${base}/expenses`)
+      .set("x-test-clerk-id", owner.clerkId)
+      .send({
+        description: "Odd paise",
+        amount: 10.999,
+        category: "misc",
+        paidBy: owner._id.toString(),
       })
       .expect(400);
   });
@@ -1004,6 +1200,19 @@ describe("Budget reference validation", () => {
         fromUserId: outsider._id.toString(),
         toUserId: owner._id.toString(),
         amount: 10,
+      })
+      .expect(400);
+  });
+
+  it("rejects a settlement amount with more than 2 decimal places", async () => {
+    const { owner, alice, base } = await setup();
+    await request(app)
+      .post(`${base}/settlements`)
+      .set("x-test-clerk-id", owner.clerkId)
+      .send({
+        fromUserId: alice._id.toString(),
+        toUserId: owner._id.toString(),
+        amount: 5.005,
       })
       .expect(400);
   });
