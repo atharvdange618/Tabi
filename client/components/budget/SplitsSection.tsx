@@ -82,7 +82,7 @@ export function SplitsSection({
                   </span>
                 </div>
                 <span className="text-sm font-bold font-mono shrink-0">
-                  ₹{split.amount.toLocaleString("en-IN")}
+                  ₹{split.amount.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </span>
                 {canEdit && (
                 <Button
@@ -111,9 +111,9 @@ export function SplitsSection({
               <span className="font-semibold">{pending?.fromUserName}</span> has
               paid <span className="font-semibold">{pending?.toUserName}</span>{" "}
               <span className="font-mono font-bold">
-                ₹{pending?.amount.toLocaleString("en-IN")}
+                ₹{pending?.amount.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
               </span>
-              . This cannot be undone.
+              .
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

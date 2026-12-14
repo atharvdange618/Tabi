@@ -283,6 +283,7 @@ export function BudgetTab({
               <Input
                 type="number"
                 min="0"
+                step="0.01"
                 value={form.amount}
                 onChange={(e) => setForm({ ...form, amount: e.target.value })}
                 onKeyDown={(e) => e.key === "-" && e.preventDefault()}
